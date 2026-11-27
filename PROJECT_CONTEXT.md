@@ -31,15 +31,16 @@ MinIO, последовательный Python/TripoSR worker, Docker Compose. A
 коммит `1b6bdcb` `FEATURE/KEYCLOAK-STORAGE: подключить Keycloak и MinIO`,
 merge-коммит в `develop` — `9ade90d` `DEVELOP: подключить Keycloak и MinIO`.
 Текущая ветка: `develop`. Remote origin —
-`git@github.com:DenisBiushkin/Waifu_Cloud_3D_AR.git`; на GitHub пока только
-прежний `main`, push `develop` не выполнялся.
+`git@github.com:DenisBiushkin/Waifu_Cloud_3D_AR.git`. `develop` запушен в origin
+(`134f7a3`); `main` на GitHub прежний — пушить его только после рабочей версии
+и с разрешения владельца.
 
 Дальнейшие задачи — `feature/*` от `develop`. Слияния в `develop` только
 `git merge --no-ff`. Сообщение коммита:
 `<ИМЯ_ТЕКУЩЕЙ_ВЕТКИ_В_ВЕРХНЕМ_РЕГИСТРЕ>: <краткое изменение>`.
 Например `FEATURE/KEYCLOAK-STORAGE: подключить Keycloak и MinIO`;
 merge-коммит — `DEVELOP: подключить Keycloak и MinIO`.
-Коммиты, ветки и внешнее сохранение уже авторизованы. Push не выполнялся.
+Коммиты, ветки и внешнее сохранение уже авторизованы. Push `develop` выполнен.
 
 ## Критически важно: ресурсы Mac
 
@@ -203,8 +204,8 @@ smoke PASS, README дополнен, Go-кэш удалён адресно, фи
 
 Далее:
 
-1. Решить с владельцем push `develop` (и при желании `main`) в origin
-   `Waifu_Cloud_3D_AR.git`: на GitHub пока только прежний `main`.
+1. `develop` запушен в origin. `main` обновлять на GitHub только после рабочей
+   версии и с разрешения владельца.
 2. Следующая фича от `develop` (например `feature/upload-queue`): серверная
    загрузка JPEG/PNG в приватный S3 с проверкой содержимого, очередь PostgreSQL
    с атомарным lease/heartbeat/fencing и попытками, отдельная роль/клиент
