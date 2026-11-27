@@ -9,6 +9,7 @@
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/site.css">
   <script defer src="js/site.js"></script>
+  <script type="module" src="js/auth.js"></script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -30,7 +31,11 @@
 <header class="header shell">
   <a class="brand" href="#" aria-label="Waifu Cloud — главная"><span class="brand-mark"><svg><use href="#i-cloud"/></svg></span><span>waifu<span class="brand-light">cloud</span><span class="brand-dot">.</span></span></a>
   <nav aria-label="Главная навигация"><a class="active" href="#studio">Студия</a><a href="#how-it-works">Как это работает</a></nav>
-  <button class="button button-small button-white" id="account-button"><span class="avatar">W</span> Войти</button>
+  <div class="account-controls">
+    <button class="button button-small button-white" id="account-button"><span class="avatar">W</span> Войти</button>
+    <span class="signed-in-user" id="signed-in-user" hidden></span>
+    <button class="button button-small button-white" id="logout-button" hidden>Выйти</button>
+  </div>
 </header>
 <main class="shell">
   <section class="hero" aria-labelledby="hero-title">

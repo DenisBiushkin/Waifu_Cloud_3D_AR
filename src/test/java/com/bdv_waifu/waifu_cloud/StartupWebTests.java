@@ -11,7 +11,6 @@ import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.view;
 
@@ -41,13 +40,12 @@ class StartupWebTests {
 	@Test
 	void privateApiRequiresLogin() throws Exception {
 		mvc.perform(get("/api/figures"))
-			.andExpect(status().is3xxRedirection())
-			.andExpect(redirectedUrl("/login"));
+			.andExpect(status().isUnauthorized());
 	}
 
 	@Test
-	void csrfProtectionIsEnabled() throws Exception {
-		mvc.perform(post("/login")).andExpect(status().isForbidden());
+	void sessionLoginIsNotAvailable() throws Exception {
+		mvc.perform(post("/api/auth/login")).andExpect(status().isUnauthorized());
 	}
 
 }

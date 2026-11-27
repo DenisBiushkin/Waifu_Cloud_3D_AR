@@ -1,0 +1,19 @@
+FROM golang:1.24.8-alpine3.22 AS build
+ARG MINIO_REV=07c3a429bfed433e49018cb0f78a52145d4bedeb
+RUN apk add --no-cache git
+WORKDIR /src
+RUN git init && git remote add origin https://github.com/minio/minio.git \
+    && git fetch --depth 1 origin "${MINIO_REV}" && git checkout --detach FETCH_HEAD
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=512MiB go build -p 2 -trimpath -ldflags="-s -w" -o /minio .
+
+FROM alpine:3.22.2
+RUN apk add --no-cache ca-certificates curl && mkdir /data && chown 10001:10001 /data
+COPY --from=build /minio /usr/local/bin/minio
+COPY --from=build /src/LICENSE /licenses/MinIO-LICENSE
+USER 10001:10001
+EXPOSE 9000
+HEALTHCHECK --interval=5s --timeout=3s --start-period=20s --retries=12 \
+  CMD curl -fsS http://127.0.0.1:9000/minio/health/ready || exit 1
+ENTRYPOINT ["minio"]
+CMD ["server", "/data", "--console-address", ":9001"]

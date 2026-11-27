@@ -1893,3 +1893,7 @@ dialog .button {
     transition:none!important
   }
 }
+
+.account-controls { display: flex; align-items: center; gap: 12px; }
+.signed-in-user { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--purple-dark); }
+@media(max-width: 520px) { .signed-in-user { display: none; } }

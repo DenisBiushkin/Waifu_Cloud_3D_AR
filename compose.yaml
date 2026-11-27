@@ -1,0 +1,149 @@
+name: waifu-cloud
+services:
+  postgres:
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: "0.5"
+    image: postgres:18.4
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_DB: waifu_cloud
+      POSTGRES_USER: waifu_cloud
+      POSTGRES_PASSWORD: ${COMPOSE_DB_PASSWORD:?Run python3 tools/init_env.py}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U waifu_cloud -d waifu_cloud"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak-db:
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: "0.5"
+    image: postgres:18.4
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=30"]
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?Run python3 tools/init_env.py}
+    volumes:
+      - keycloak-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: "1.0"
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Run python3 tools/init_env.py}
+      KC_HOSTNAME: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180}
+      KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_KC_HEAP: "-Xms64m -Xmx384m"
+      KC_DB_POOL_INITIAL_SIZE: "2"
+      KC_DB_POOL_MIN_SIZE: "2"
+      KC_DB_POOL_MAX_SIZE: "10"
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8080}
+      KEYCLOAK_DEMO_USERNAME: ${KEYCLOAK_DEMO_USERNAME:-demo}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-waifu-web}
+      KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-waifu-api}
+      KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD:?Run python3 tools/init_env.py}
+    volumes:
+      - ./infra/keycloak/waifu-realm.json:/opt/keycloak/data/import/waifu-realm.json:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8180}:8080"
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3; grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 3s
+      start_period: 60s
+      retries: 30
+
+  minio:
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: "0.5"
+    build:
+      context: .
+      dockerfile: Dockerfile.minio
+    environment:
+      GOMEMLIMIT: 384MiB
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-waifu-root}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Run python3 tools/init_env.py}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+
+  minio-init:
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: "0.5"
+    build:
+      context: .
+      dockerfile: Dockerfile.minio-init
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-waifu-root}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?Run python3 tools/init_env.py}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?Run python3 tools/init_env.py}
+      MINIO_BUCKET: ${MINIO_BUCKET:-waifu-private}
+    volumes:
+      - ./infra/minio/init.sh:/init.sh:ro
+    depends_on:
+      minio:
+        condition: service_healthy
+
+  api:
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: "1.0"
+    build: .
+    environment:
+      SERVER_PORT: "8080"
+      JAVA_TOOL_OPTIONS: "-Xms64m -Xmx384m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m"
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "5"
+      SPRING_DATASOURCE_HIKARI_MINIMUM_IDLE: "1"
+      DB_URL: jdbc:postgresql://postgres:5432/waifu_cloud
+      DB_USERNAME: waifu_cloud
+      DB_PASSWORD: ${COMPOSE_DB_PASSWORD}
+      BACKEND_URL: ${BACKEND_URL:-http://localhost:8080}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/waifu}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/waifu/protocol/openid-connect/certs
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-waifu-web}
+      KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-waifu-api}
+      KEYCLOAK_REQUIRED_ROLE: ${KEYCLOAK_REQUIRED_ROLE:-user}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
+      MINIO_BUCKET: ${MINIO_BUCKET:-waifu-private}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
+  keycloak-data:
+  minio-data:

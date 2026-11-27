@@ -1,104 +1,202 @@
 # Waifu Cloud
 
-Веб-сервис генерации 3D-фигурок по фотографии с просмотром в браузере и AR.
-Первая версия: **Spring MVC backend, одностраничный сайт и Docker Compose**.
-Мобильное приложение — отдельный последующий этап.
+Spring MVC backend и одностраничная Thymeleaf-студия для генерации 3D-фигурок
+по фото. Мобильное приложение — отдельный последующий этап.
 
-## Стартовый проект
+## Что реализовано
 
-- Java 21, Spring Boot 4.2.0, Gradle Wrapper 9.9.2.
-- Spring MVC и Thymeleaf: `HomeController` возвращает общий шаблон `index`.
-- Spring Security: главная страница и статические файлы доступны гостю;
-  остальные маршруты требуют сессию. CSRF-защита включена.
-- Spring Data JPA и PostgreSQL. `ddl-auto=validate`: приложение не создаёт
-  и не изменяет таблицы существующей БД.
-- Тестовый профиль использует отдельную H2 в памяти и не обращается к PostgreSQL.
+- Java 21, Spring Boot 4.2.0, PostgreSQL и Flyway.
+- REST без серверной сессии. Keycloak выдаёт JWT; backend проверяет RS256-подпись,
+  `iss`, `aud`, `exp`, `nbf`, наличие `sub` и realm-роли `user`.
+- Вход на сайте: Authorization Code + PKCE S256, публичный клиент `waifu-web`.
+  Пароль вводится только на странице Keycloak. Access/refresh token находятся
+  в памяти адаптера, не сохраняются приложением в localStorage или cookies.
+- Слои `UserEntity → UserDomain → UserDto`, преобразования через MapStruct 1.6.3.
+  Lombok используется для геттеров, сеттеров и конструкторов; binding подключён.
+- Профиль в БД привязан к уникальной паре `issuer + subject`, локальных паролей нет.
+- MinIO: интерфейс `ObjectStorage`, адаптер `MinioObjectStorage`, типизированные
+  properties. Сервисы не зависят от MinIO SDK. Бакет приватный, приложение получает
+  отдельного пользователя с правами только на этот бакет.
+- Swagger UI с Keycloak Authorization Code + PKCE.
+- Сайт: выбор JPG/PNG, валидация, предпросмотр и интерактивная демо-модель «Луна».
 
-Пока сайт позволяет выбрать и проверить фото, а также рассмотреть готовую
-демонстрационную фигурку «Луна». Фото остаётся в браузере. Генерация, пользователи
-в БД, очередь, публикация, QR и полноценный вход через сайт будут добавлены позже.
-Сейчас `/login` — стандартная форма Spring Security с временным пользователем
-`user` и автоматически сгенерированным паролем в логе запуска. Пароль PostgreSQL
-к входу на сайт не относится.
+Загрузка на сервер, очередь генерации, TripoSR worker, готовые модели и QR —
+следующие этапы. Демо-модель не выдаётся за результат обработки фотографии.
 
-## Локальный запуск
+## Запуск Compose
 
-Установить **JDK 21**. В IntelliJ IDEA выбрать JDK 21 для Project SDK и Gradle JVM.
-В исходном проекте Gradle требовал JDK 17, которого на компьютере нет; из-за этого
-синхронизация и запуск останавливались до компиляции.
+Все основные файлы находятся в корне: `compose.yaml`, `Dockerfile`,
+`Dockerfile.minio`, `Dockerfile.minio-init`. Настройки сервисов — в `infra/`.
+Нужен Docker Engine/Desktop с Docker Compose и интернет для первой сборки.
 
-Нужен работающий PostgreSQL с существующей базой `education_2` на `localhost:5432`.
-В текущем локальном `.env` уже сохранены переданные владельцем параметры.
-Файл игнорируется Git. При новом клонировании:
+Подготовить `.env` с отдельными паролями:
 
 ```sh
-cp .env.example .env
+python3 tools/init_env.py
 ```
 
-Заполнить в `.env` значения `DB_URL`, `DB_USERNAME` и `DB_PASSWORD`.
-Параметры загружаются Spring Boot как properties через `spring.config.import`;
-выполнять `source .env` не требуется. Переменные окружения имеют приоритет.
-Рабочая директория запуска — корень проекта.
+Скрипт генерирует только отсутствующие секреты — существующие значения
+не перезаписывает — и ничего не выводит.
+
+Вместо Python можно скопировать `.env.example` в `.env` и заполнить пустые пароли
+самостоятельно. `.env` исключён из Git и Docker build context.
 
 ```sh
-./gradlew clean test bootJar
+docker compose up --build -d
+docker compose ps
+```
+
+Адрес по умолчанию — <http://localhost:8080>, Swagger —
+<http://localhost:8080/swagger-ui/index.html>. Текущий локальный `.env` использует
+порт **18082**, поскольку 8080 занят запущенным владельцем приложением:
+<http://localhost:18082>, <http://localhost:18082/swagger-ui/index.html>.
+
+Keycloak: <http://localhost:8180>. Логин демонстрационного пользователя задан
+в `KEYCLOAK_DEMO_USERNAME` (по умолчанию `demo`), пароль — в
+`KEYCLOAK_DEMO_PASSWORD` внутри `.env`. Admin credentials находятся там же,
+с префиксом `KEYCLOAK_ADMIN_`. Не использовать пароль PostgreSQL для входа на сайт.
+S3/MinIO: <http://localhost:9000>. Обе базы данных наружу не публикуются.
+
+Compose поднимает:
+
+- `postgres` — отдельная БД API в именованном томе, без опубликованного порта;
+- `keycloak-db` — отдельная БД Keycloak в именованном томе, тоже без порта наружу;
+- `keycloak` — 26.8.2, локальный dev-режим, realm импортируется при первом старте;
+- `minio` — сервер, собранный из закреплённой ревизии исходников;
+- `minio-init` — идемпотентная инициализация приватного бакета, пользователя и policy;
+- `api` — сборка JAR и запуск после готовности БД, Keycloak и инициализации MinIO.
+
+PostgreSQL-данные и объекты MinIO сохраняются в именованных томах. PostgreSQL
+из Compose не затрагивает локальную `education_2`. Опубликованные порты API,
+Keycloak и S3 MinIO привязаны к `127.0.0.1`; MinIO console не опубликована.
+Источник MinIO: `07c3a429bfed433e49018cb0f78a52145d4bedeb`, клиента mc:
+`7394ce0dd2a80935aded936b09fa12cbb3cb8096`. Лицензии включены в собранные образы.
+
+Образы MinIO и mc собираются из исходников (Go). Кэш Go-модулей хранится
+в build-cache BuildKit: после целевой очистки этого кэша повторная сборка образов
+заново скачает модули и займёт место на диске.
+
+```sh
+docker compose down
+```
+
+Останавливает стек, сохраняя данные. Повторный `up` использует существующие тома.
+Realm import не перезаписывает существующий realm. Если realm уже существовал,
+а менялись настройки клиента `waifu-web` (redirect URI, web origin) или `BACKEND_URL`,
+выполнить
+
+```sh
+python3 tools/sync_keycloak.py
+```
+
+Helper применяет конфигурацию клиента из `infra/keycloak/waifu-realm.json` через
+Admin REST API. PUT клиента сам не назначает default client scopes, поэтому скрипт
+прописывает их явно; существующие пользователи, credentials и данные realm
+сохраняются.
+
+## Ресурсные ограничения
+
+Лимиты в `compose.yaml` рассчитаны на Mac с 16 GiB RAM:
+
+- API — 768 MiB, Keycloak — 768 MiB, MinIO — 512 MiB, каждый PostgreSQL —
+  256 MiB (`mem_limit`/`memswap_limit`); `minio-init` — 128 MiB;
+- heap JVM: API и Keycloak по 384 MiB (`-Xmx384m` в `JAVA_TOOL_OPTIONS`
+  и `JAVA_OPTS_KC_HEAP`);
+- сборка: `COMPOSE_PARALLEL_LIMIT=1` (в `.env.example`), Gradle — 1 worker /
+  384 MiB, сборка MinIO и mc — Go с `GOMAXPROCS=2` и `GOMEMLIMIT=512MiB`
+  (в рантайме контейнера MinIO — 384 MiB).
+
+## Properties и URL
+
+В `src/main/resources/application.yaml` адрес backend указан явно:
+
+```yaml
+app:
+  backend:
+    url: ${BACKEND_URL:http://localhost:8080}
+```
+
+Там же находятся `app.keycloak` и `app.minio`, связанные с
+`KeycloakProperties`, `MinioProperties`, `BackendProperties`.
+Реальные секреты задаются только окружением или локальным `.env`.
+
+`KEYCLOAK_ISSUER_URI` — публичный адрес realm, совпадающий с `iss` токена.
+`KEYCLOAK_JWK_SET_URI` — адрес ключей, доступный backend. В Compose это внутренний
+`http://keycloak:8080/realms/waifu/protocol/openid-connect/certs`.
+`BACKEND_URL` — внешний адрес API/сайта. Для локальных нестандартных портов менять
+его вместе с `API_PORT`; адрес Keycloak — с `KEYCLOAK_PUBLIC_URL`,
+`KEYCLOAK_PORT` и `KEYCLOAK_ISSUER_URI`.
+
+Для будущего публичного демо Keycloak тоже должен быть доступен браузеру
+по HTTPS, а redirect URI клиента должен совпадать с публичным адресом сайта.
+Профиль share и маршруты публикации ещё не реализованы.
+
+## Запуск из IDE
+
+JDK 21 для Project SDK и Gradle JVM. Рабочая директория — корень проекта.
+Локальные настройки PostgreSQL задаются `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`.
+Flyway создаёт только схему `waifu_cloud`; Hibernate выполняет `validate`.
+
+Можно оставить инфраструктуру Compose и запустить API из IDE вместо контейнера:
+
+```sh
+docker compose up -d postgres keycloak minio-init
+docker compose stop api
 ./gradlew bootRun
 ```
 
-Открыть <http://localhost:8080>. Первый запуск Gradle требует интернет для загрузки
-зависимостей. Остановить приложение: `Ctrl+C`.
+Нативный API использует локальную `education_2`, Keycloak и MinIO — loopback-порты.
+Порт нативного API берётся из `SERVER_PORT`, затем `API_PORT`, затем 8080.
 
-Если появляется `Connection refused`, проверить запущен ли PostgreSQL и совпадает
-ли порт. При `password authentication failed` проверить пользователя и пароль в
-`.env`. Таблицы для предметной области будут добавлены миграциями Flyway на этапе
-хранения; сейчас миграций нет.
+## API и авторизация
 
-## Структура
+- `GET /api/auth/config` — публичные настройки Keycloak/SPA и backend URL;
+- `GET /api/me` — профиль по `Authorization: Bearer <access_token>` и роли `user`;
+- `GET /v3/api-docs` — OpenAPI; Swagger UI — `/swagger-ui/index.html`;
+- `GET /actuator/health` — статус готовности без подробностей.
 
-```text
-src/main/java/com/bdv_waifu/waifu_cloud/
-  WaifuCloudApplication.java
-  config/SecurityConfig.java
-  controller/web/HomeController.java
-src/main/resources/
-  application.yaml
-  templates/index.html
-  static/css/site.css
-  static/js/site.js
-  static/assets/
-src/test/
-  java/com/bdv_waifu/waifu_cloud/
-  resources/application-test.yaml
-tools/create_demo_figure.py
-```
-
-Frontend не требует npm или отдельной сборки. `<model-viewer>` 4.0.0 загружается
-с CDN, шрифт — с Google Fonts; без них остаются системный шрифт и статичная
-иллюстрация. Собственная модель `luna.glb` и её постер хранятся локально.
-Генератор ассетов необязателен для запуска; ему нужны Python, NumPy и Pillow.
-
-## Git и контекст
-
-После проверки стартового проекта сделать коммит в `main` и создать `develop`.
-Последующие изменения выполнять в `feature/<название>` от `develop`.
-Фича-ветки вливать в `develop` через `git merge --no-ff` с отдельным merge-коммитом.
-Сообщения коммитов — короткие, с именем текущей ветки в верхнем регистре:
-например, `MAIN: исправить запуск Spring MVC`.
-Удалённые публикации и push в рамках настройки не запрашивались.
-
-Текущее состояние и результаты проверок: [PROJECT_CONTEXT.md](PROJECT_CONTEXT.md).
-Внешняя копия контекста по просьбе владельца:
-`/Users/denisbiushkin/Desktop/Контексты проектов Android/Waifu_backend контекст/`.
+Токен отсутствует/подделан/истёк или имеет неверный issuer/audience — `401`.
+Подпись и claims валидны, но роли нет — `403`. HttpSession, form login, Basic auth
+и cookie-аутентификация отключены. CSRF не применяется к Bearer-only REST API.
+В Keycloak выключены implicit flow и password grant, PKCE обязателен.
+Access token живёт 5 минут. Выход завершает SSO/refresh-сессию Keycloak;
+уже выданный JWT действует до `exp`, как обычно в stateless-проверке.
 
 ## Проверки
 
-Добавлены проверки загрузки Spring-контекста, публичного рендеринга главной
-страницы и ассетов, защиты приватных маршрутов и CSRF. Команда: `./gradlew test`.
-Фактический результат последнего запуска и ограничения среды записываются
-в `PROJECT_CONTEXT.md`; наличие тестов само по себе не означает, что они пройдены.
+```sh
+./gradlew clean test bootJar
+./gradlew integrationTest
+python3 tools/smoke_auth.py
+```
 
-Стартовая проверка 27.11.2026: `./gradlew clean test bootJar` завершилась успешно,
-5 тестов пройдено. Собранный JAR проверен с реальной PostgreSQL на отдельном
-порту 18080: главная страница, статические файлы и вход отвечают успешно,
-приватный маршрут перенаправляет на `/login`. Порт 8080 уже занят экземпляром
-приложения, запущенным владельцем; он не останавливался.
+Обычные тесты используют H2 и локально подписанные RSA-токены; не требуют Docker.
+Проверяются подпись, истечение срока, обязательные claims, issuer/audience, роли,
+отсутствие серверной сессии, рендеринг сайта и публичность конфигурации/OpenAPI.
+`integrationTest` требует запущенный MinIO из Compose: проверяет запись, чтение,
+удаление, запрет анонимного чтения и ограничения служебного пользователя.
+`smoke_auth.py` требует готовый Compose: выполняет настоящий Code + PKCE login,
+проверяет JWT на backend, refresh и logout. Секреты и токены не выводит.
+
+Сейчас проходят:
+
+- `./gradlew clean test bootJar` — 12 тестов, 0 failures;
+- `./gradlew integrationTest` — 2 MinIO-теста на реальном сервере;
+- `python3 tools/smoke_auth.py` — Authorization Code + PKCE и проверка JWT
+  на backend против реальных Keycloak + PostgreSQL + API.
+
+Фактические результаты последнего сеанса — в `PROJECT_CONTEXT.md`.
+
+## Репозиторий и контекст
+
+Ветки: `main` и `develop`. Фичи заводятся как `feature/*` от `develop`;
+слияние в `develop` только через `git merge --no-ff`. Сообщение коммита
+начинается с имени текущей ветки в верхнем регистре и двоеточия, например
+`FEATURE/KEYCLOAK-STORAGE: <краткое изменение>`. Merge-коммит в develop —
+`DEVELOP: <краткое изменение>`.
+`.env`, `.idea`, `.gradle`, build output, Python-кэши и логи исключены из Git.
+
+Контекст: `PROJECT_CONTEXT.md`, внешняя копия:
+`/Users/denisbiushkin/Desktop/Контексты проектов Android/Waifu_backend контекст/`.
+Фото для будущего CPU-теста TripoSR предоставлены в подпапке
+`Для тестов фото Anime`; оригиналы не копируются в репозиторий.
