@@ -27,15 +27,19 @@ MinIO, последовательный Python/TripoSR worker, Docker Compose. A
 
 Стартовый проект сохранён в `main`: `aa3ed28` —
 `MAIN: исправить запуск Spring MVC и PostgreSQL`. Затем создана `develop`.
-Текущая работа: **feature/keycloak-storage**, от `develop`.
-На момент этой записи интеграция ещё не закоммичена и не влита.
+Фича **feature/keycloak-storage** завершена и влита:
+коммит `1b6bdcb` `FEATURE/KEYCLOAK-STORAGE: подключить Keycloak и MinIO`,
+merge-коммит в `develop` — `9ade90d` `DEVELOP: подключить Keycloak и MinIO`.
+Текущая ветка: `develop`. Remote origin —
+`git@github.com:DenisBiushkin/Waifu_Cloud_3D_AR.git`; на GitHub пока только
+прежний `main`, push `develop` не выполнялся.
 
 Дальнейшие задачи — `feature/*` от `develop`. Слияния в `develop` только
 `git merge --no-ff`. Сообщение коммита:
 `<ИМЯ_ТЕКУЩЕЙ_ВЕТКИ_В_ВЕРХНЕМ_РЕГИСТРЕ>: <краткое изменение>`.
 Например `FEATURE/KEYCLOAK-STORAGE: подключить Keycloak и MinIO`;
 merge-коммит — `DEVELOP: подключить Keycloak и MinIO`.
-Коммиты, ветки и внешнее сохранение уже авторизованы. Push не запрашивался.
+Коммиты, ветки и внешнее сохранение уже авторизованы. Push не выполнялся.
 
 ## Критически важно: ресурсы Mac
 
@@ -56,7 +60,8 @@ Go GOMAXPROCS=2, GOMEMLIMIT=512MiB, `go build -p 2`.
 с его временными томами**, чтобы не держать второй стек. Проверка полного запуска
 на чистых томах с последней конфигурацией не завершена; не утверждать обратного.
 Основные тома `waifu-cloud` сохранены. Тяжёлые Go build-cache mounts этой задачи
-ещё планируется удалить адресно после финальной сборки; глобальный prune запрещён.
+удалены адресно: −2,43 GiB, Build Cache теперь ≈2,97 GiB, остальные записи
+(включая Gradle-маунт) целы. Глобальный prune по-прежнему запрещён.
 
 ## Что реализовано в текущей фича-ветке
 
@@ -160,6 +165,13 @@ DDL приложения — Flyway, Hibernate только validate. Сущес
    интерактивный вход в настоящем браузере проверен; HTTP PKCE проверен полностью.
 8. Полный свежий Compose на втором компьютере и AR на физическом Android пока
    не проверены. Android-устройств через adb не было. Не запускать второй стек на Mac.
+9. После слияния повторно применены свежие образы (`docker compose up -d --no-build`):
+   все сервисы healthy, `smoke_auth.py` — PASS, сайт/ассеты/OpenAPI/Swagger — 200,
+   Keycloak и S3 живы, Set-Cookie на сайте и `/api/auth/config` отсутствует.
+10. Адресная очистка BuildKit выполнена по ID из снапшота
+    `/private/tmp/waifu-build-cache-before-cleanup.json`: удалены только два
+    Go-маунта (`/root/.cache/go-build` ≈1,12 GiB и `/go/pkg/mod` ≈1,31 GiB),
+    остальные 63 записи кэша целы. Глобального prune не было.
 
 Тестовый Python HTTP-клиент отдельно разрешает Secure cookies по HTTP **только
 для loopback**, как браузер для localhost. Это не изменение защиты Keycloak.
@@ -183,19 +195,22 @@ QR/share и HTTPS share-профиль **не реализованы**. Не в�
 воркера, последовательный Python/TripoSR, публикация GLB и QR, профиль share.
 Технический CPU-замер нужен на целевом Ryzen 32 ГБ из ТЗ. Mac не заменяет этот замер.
 
-## Ближайшие действия для завершения текущего этапа
+## Этап завершён и ближайшие действия
 
-1. Применить свежие образы (`up -d --no-build`), проверить health; повторить
-   auth smoke/MinIO tests только если появились изменения или новые сомнения.
-2. Дополнить README актуальными командами первого старта, sync helper, ресурсными
-   ограничениями. Не забыть, что source builds после удаления Go cache требуют
-   повторной загрузки модулей и места на диске.
-3. Адресно удалить только Go BuildKit cache mounts текущей задачи. Есть snapshot
-   `/private/tmp/waifu-build-cache-before-cleanup.json`. Проверять Description,
-   CreatedAt и Reclaimable; не выполнять глобальный `docker system prune`.
-4. `git diff --check`, секреты/кэши вне индекса. Закоммитить фичу,
-   переключиться develop и влить `--no-ff` с правильным префиксом merge-коммита.
-5. Обновить этот контекст/внешнюю копию и GIT_STATE.md с фактическими хешами.
+Все 5 пунктов предыдущего плана выполнены: образы применены и стек здоров,
+smoke PASS, README дополнен, Go-кэш удалён адресно, фича закоммичена и влита
+в `develop` (см. «Доказательства проверок» и «Git и правила коммитов»).
+
+Далее:
+
+1. Решить с владельцем push `develop` (и при желании `main`) в origin
+   `Waifu_Cloud_3D_AR.git`: на GitHub пока только прежний `main`.
+2. Следующая фича от `develop` (например `feature/upload-queue`): серверная
+   загрузка JPEG/PNG в приватный S3 с проверкой содержимого, очередь PostgreSQL
+   с атомарным lease/heartbeat/fencing и попытками, отдельная роль/клиент
+   воркера, последовательный Python/TripoSR worker, публикация GLB и QR,
+   share-профиль по HTTPS. Технический CPU-замер — на целевом Ryzen 32 ГБ из ТЗ.
+3. Не запускать TripoSR/веса на этом Mac без пересмотра бюджета (16 GiB RAM).
 
 Внешняя папка контекста:
 `/Users/denisbiushkin/Desktop/Контексты проектов Android/Waifu_backend контекст/`.
