@@ -52,7 +52,7 @@ RUN if [ "$FULL_TRIPOSR" = "1" ]; then \
     fi
 
 # Код воркера (контекст сборки — worker/, поэтому COPY без префикса каталога).
-COPY main.py mock_model.py triposr_model.py ./
+COPY main.py memory_info.py mock_model.py photo_select.py triposr_model.py ./
 
 # Не root. /weights — точка монтирования тома с весами (полный режим);
 # владелец нужен для скачивания весов при WORKER_DOWNLOAD_WEIGHTS=1.

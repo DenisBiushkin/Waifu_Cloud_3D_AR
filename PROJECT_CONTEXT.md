@@ -32,7 +32,12 @@ MinIO, последовательный Python/TripoSR worker, Docker Compose. A
 - **feature/upload-queue** — `b8efa52`, merge `6768e46` (очередь, worker, share/QR);
 - **feature/multi-photo** — `fd9920a`, merge `6ef1985` (до 8 фото, автовыбор кадра);
 - **feature/quality-presets** — `e421b7b`, merge `5618404` (качество 128–512,
-  авто-подбор под память, лимит GLB 64 МБ).
+  авто-подбор под память, лимит GLB 64 МБ);
+- **feature/fix-triposr-mesh** — исправление качества и геометрии TripoSR:
+  `rembg` + `resize_foreground(0.85)` + нейтрально-серый фон, EXIF-ориентация,
+  исправление осей/обхода граней `skimage`-патча в `setup_macos.sh`,
+  `to_gradio_3d_orientation` (Y-up для `<model-viewer>`), экспорт `NORMAL` в GLB,
+  копирование `photo_select.py` и `memory_info.py` в `Dockerfile.worker`.
 Текущая ветка: `develop`; `develop` запушен в origin
 `git@github.com:DenisBiushkin/Waifu_Cloud_3D_AR.git` (свежий `5618404`).
 `main` на GitHub прежний `aa3ed28` — пушить его только после рабочей версии
@@ -256,6 +261,25 @@ est(r) = 2.0 + 1.5·(r/256)³ + 0.8 ГиБ, порог 0.9×avail. Фиксир�
 повторяют запросы). GLB 24,5 МБ проходит после подъёма multipart-лимита до
 64 МБ (фото по-прежнему ≤10 МБ в коде). На Ryzen 32 ГБ с `WORKER_MEM_LIMIT`
 ≥17 ГБ 512 должен идти без свопа.
+
+## Исправление качества TripoSR (`feature/fix-triposr-mesh`)
+
+Диагностика показала 4 причины деградации моделей в ранних прогонах:
+1. В `worker/triposr_model.py` отсутствовал препроцессинг фона (`rembg` `u2net` +
+   `resize_foreground(cutout, 0.85)` + альфа-композит на `0.5` серый) и учёт
+   EXIF-ориентации — TripoSR получал весь фон/ковёр/логотипы как 3D-геометрию.
+2. В `worker/setup_macos.sh` `_skimage_mc` возвращал `(x, y, z)`, а
+   `MarchingCubeHelper.forward()` затем делал `v_pos[..., [2, 1, 0]]`, меняя
+   местами `X↔Z`, портя координаты запроса цветов `query_triplane` и выворачивая
+   нормали при компенсации без разворота граней. Исправлено в `setup_macos.sh`
+   и в локальном `~/waifu-worker-macos/triposr-src/tsr/models/isosurface.py`:
+   `verts[:, [2, 1, 0]]` и `faces[:, [0, 2, 1]]` (`vol=+0.06963`, внешние
+   нормали `0.782`).
+3. Меш перед экспортом теперь поворачивается в Y-up/+Z-forward через
+   `to_gradio_3d_orientation` и экспортируется с `include_normals=True` (при
+   наличии `scipy`).
+4. В `worker/Dockerfile.worker` добавлены `memory_info.py` и `photo_select.py` в
+   `COPY`.
 
 ## Этап завершён и ближайшие действия
 
