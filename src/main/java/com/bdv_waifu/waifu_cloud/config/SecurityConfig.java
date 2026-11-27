@@ -51,7 +51,8 @@ public class SecurityConfig {
             .securityContext(context -> context.securityContextRepository(new NullSecurityContextRepository()))
             .authorizeHttpRequests(authorize -> authorize
                 .requestMatchers("/", "/css/**", "/js/**", "/assets/**", "/api/auth/config", "/actuator/health",
-                    "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                    "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/f/**").permitAll()
+                .requestMatchers("/internal/**").hasRole("worker")
                 .requestMatchers("/api/**").hasRole(properties.requiredRole())
                 .anyRequest().denyAll())
             .oauth2ResourceServer(resource -> resource.jwt(jwt -> jwt.jwtAuthenticationConverter(converter)))

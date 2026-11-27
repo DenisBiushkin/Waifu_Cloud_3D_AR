@@ -41,6 +41,44 @@ async function request(path, options = {}) {
   return response;
 }
 
+async function errorMessage(response) {
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('json')) return null;
+  try {
+    const payload = await response.json();
+    if (payload == null) return null;
+    if (typeof payload === 'string') return payload;
+    const candidates = [payload.message, payload.errorMessage, payload.detail, payload.error];
+    return candidates.find((value) => typeof value === 'string' && value.trim()) || null;
+  } catch {
+    return null;
+  }
+}
+
+// Авторизованный GET с разбором JSON; при ошибке — сообщение из тела ответа.
+async function requestJson(path, options = {}) {
+  const response = await request(path, options);
+  if (!response.ok) throw new Error((await errorMessage(response)) || `Запрос не удался (${response.status}).`);
+  return response.json();
+}
+
+// Авторизованный GET бинарного файла (GLB модели) в виде Blob.
+async function requestBlob(path) {
+  const response = await request(path, { cache: 'no-store' });
+  if (!response.ok) throw new Error((await errorMessage(response)) || `Не удалось загрузить модель (${response.status}).`);
+  return response.blob();
+}
+
+// Multipart POST с полем `file` и Bearer-токеном; Content-Type выставляет браузер.
+async function uploadMultipart(path, file) {
+  if (!file) throw new Error('Фотография не выбрана.');
+  const form = new FormData();
+  form.append('file', file, file.name);
+  const response = await request(path, { method: 'POST', body: form });
+  if (!response.ok) throw new Error((await errorMessage(response)) || `Не удалось загрузить фотографию (${response.status}).`);
+  return response.json();
+}
+
 async function initialize() {
   const response = await fetch('/api/auth/config', { credentials: 'omit', cache: 'no-store' });
   if (!response.ok) throw new Error('Не удалось загрузить настройки входа.');
@@ -62,11 +100,13 @@ async function initialize() {
 
 ready = initialize();
 ready.then(async (authenticated) => {
+  window.dispatchEvent(new CustomEvent('waifu:auth', { detail: { authenticated: Boolean(authenticated) } }));
   if (!authenticated) { render(null); return; }
   const response = await request('/api/me');
   if (!response.ok) throw new Error('Не удалось открыть профиль. Попробуй ещё раз.');
   render(await response.json());
 }).catch(() => {
+  window.dispatchEvent(new CustomEvent('waifu:auth', { detail: { authenticated: false } }));
   render(null);
   message('Вход временно недоступен. Проверь подключение и обнови страницу.');
 });
@@ -87,4 +127,4 @@ logoutButton.addEventListener('click', async () => {
   finally { logoutButton.disabled = false; }
 });
 
-window.waifuApi = Object.freeze({ request });
+window.waifuApi = Object.freeze({ request, requestJson, requestBlob, uploadMultipart, ready });

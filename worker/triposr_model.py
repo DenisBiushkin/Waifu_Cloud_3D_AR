@@ -1,0 +1,345 @@
+"""Полный режим: генерация GLB через TripoSR (VAST-AI-Research) на CPU.
+
+Использует закреплённый коммит репозитория
+https://github.com/VAST-AI-Research/TripoSR (107cefdc244c39106fa830359024f6a2f1c78871)
+и веса stabilityai/TripoSR из WEIGHTS_DIR (или скачивание через HF hub).
+
+API текущей версии: TSR.from_pretrained -> model([image], device) ->
+model.extract_mesh(scene_codes, has_vertex_color=True) -> trimesh.Trimesh.
+Для старых версий TripoSR заложен запасной путь (TripoSRModel ->
+OrderedDict с recon_vertices/recon_faces/recon_colors). Любой непонятный
+формат даёт понятную ошибку TripoSrError.
+
+torch/PIL/tsr импортируются лениво: модуль можно импортировать и
+компилировать (py_compile) на машине без torch.
+"""
+import io
+import os
+import time
+
+import numpy as np
+
+WEIGHTS_REPO = "stabilityai/TripoSR"
+REQUIRED_WEIGHT_FILES = ("config.yaml", "model.ckpt")
+
+
+class TripoSrError(Exception):
+    """Ошибка полного режима генерации; текст попадает в fail задания."""
+
+
+class WeightsMissingError(TripoSrError):
+    """Веса TripoSR не найдены в WEIGHTS_DIR и скачать их нельзя."""
+
+
+def log_stage(message):
+    """Этапы обработки в полном режиме (потенциально долгие на CPU)."""
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    print(f"{stamp} [INFO] {message}", flush=True)
+
+
+def available():
+    """True, если полный режим в принципе установлен (torch, tsr, PIL)."""
+    try:
+        import torch  # noqa: F401
+        import trimesh  # noqa: F401
+        from PIL import Image  # noqa: F401
+        from tsr.system import TSR  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def resolve_weights(weights_dir, allow_download):
+    """Возвращает каталог с config.yaml и model.ckpt или бросает ошибку.
+
+    Если файлов нет и allow_download=True — скачивает через HF hub.
+    """
+    weights_dir = os.path.abspath(weights_dir)
+    present = all(
+        os.path.isfile(os.path.join(weights_dir, name))
+        for name in REQUIRED_WEIGHT_FILES
+    )
+    if present:
+        return weights_dir
+    if not allow_download:
+        raise WeightsMissingError(
+            "веса TripoSR не найдены в WEIGHTS_DIR=%s (нужны %s); "
+            "скачивание выключено (WORKER_DOWNLOAD_WEIGHTS=0)" % (
+                weights_dir, ", ".join(REQUIRED_WEIGHT_FILES),
+            )
+        )
+    log_stage("скачиваю веса %s в %s" % (WEIGHTS_REPO, weights_dir))
+    try:
+        from huggingface_hub import snapshot_download
+        snapshot_download(
+            repo_id=WEIGHTS_REPO,
+            local_dir=weights_dir,
+            allow_patterns=list(REQUIRED_WEIGHT_FILES),
+        )
+    except Exception as error:
+        raise WeightsMissingError(
+            "не удалось скачать веса %s: %s" % (WEIGHTS_REPO, type(error).__name__)
+        ) from error
+    present = all(
+        os.path.isfile(os.path.join(weights_dir, name))
+        for name in REQUIRED_WEIGHT_FILES
+    )
+    if not present:
+        raise WeightsMissingError(
+            "после скачивания веса так и не появились в %s" % weights_dir
+        )
+    return weights_dir
+
+
+def _load_rgb_image(image_bytes):
+    """JPEG/PNG байты -> PIL.Image в RGB. Нормализацию делает сам TripoSR."""
+    from PIL import Image
+    try:
+        image = Image.open(io.BytesIO(image_bytes))
+        image.load()
+        return image.convert("RGB")
+    except Exception as error:
+        raise TripoSrError(
+            "не удалось прочитать изображение: %s: %s" % (type(error).__name__, error)
+        ) from error
+
+
+def _available_memory_gb():
+    """Доступная память (GiB) по /proc/meminfo; None вне Linux."""
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) / (1024.0 ** 2)  # kB -> GiB
+    except OSError:
+        pass
+    return None
+
+
+def _normalize_vertex_colors(mesh):
+    """Приводит vertex colors к uint8 RGB [0..255] перед экспортом GLB.
+
+    TripoSR возвращает цвета в [0..1] (float); trimesh для GLB ожидает
+    uint8. Если цвета уже uint8 — оставляет как есть.
+    """
+    import trimesh
+    visual = mesh.visual
+    colors = None
+    if getattr(visual, "vertex_colors", None) is not None:
+        colors = np.asarray(visual.vertex_colors)
+        if colors.shape[0] != len(mesh.vertices):
+            colors = None
+    if colors is None and getattr(visual, "kind", None) == "vertex":
+        attributes = getattr(visual, "vertex_attributes", {}) or {}
+        if "color" in attributes:
+            colors = np.asarray(attributes["color"])
+    if colors is None:
+        return
+    if colors.dtype == np.uint8:
+        return
+    colors = colors.astype(np.float64)
+    if colors.min() >= -1e-6 and colors.max() <= 1.0 + 1e-6:
+        colors = np.clip(colors, 0.0, 1.0) * 255.0
+    colors = np.clip(colors + 0.5, 0, 255).astype(np.uint8)
+    mesh.visual = trimesh.visual.ColorVisuals(mesh=mesh, vertex_colors=colors)
+
+
+def _mesh_from_legacy_outputs(outputs):
+    """Парсинг результата старого API TripoSR -> trimesh.Trimesh.
+
+    Старые версии возвращают OrderedDict с recon_vertices/recon_faces
+    (и recon_colors) или готовый меш под ключом recon_mesh/mesh.
+    """
+    import torch  # noqa: F401
+    import trimesh
+
+    if isinstance(outputs, trimesh.Trimesh):
+        return outputs
+    if not isinstance(outputs, dict):
+        raise TripoSrError(
+            "неожиданный результат TripoSR: %s (ожидался dict или trimesh.Trimesh)"
+            % type(outputs).__name__
+        )
+    mesh = outputs.get("recon_mesh") or outputs.get("mesh")
+    if isinstance(mesh, trimesh.Trimesh):
+        return mesh
+    vertices, faces = outputs.get("recon_vertices"), outputs.get("recon_faces")
+    if vertices is None or faces is None:
+        raise TripoSrError(
+            "результат TripoSR не содержит recon_vertices/recon_faces; ключи: %s"
+            % sorted(outputs)
+        )
+
+    def to_numpy(tensor):
+        if hasattr(tensor, "detach"):
+            return tensor.detach().cpu().numpy()
+        return np.asarray(tensor)
+
+    vertices, faces = to_numpy(vertices), to_numpy(faces)
+    while vertices.ndim > 2:
+        vertices = vertices[0]
+    while faces.ndim > 2:
+        faces = faces[0]
+    vertices = vertices / 2.0  # как в run.py старой версии TripoSR
+    mesh = trimesh.Trimesh(vertices=vertices, faces=faces)
+    colors = outputs.get("recon_colors")
+    if colors is not None:
+        colors = to_numpy(colors)
+        while colors.ndim > 2:
+            colors = colors[0]
+        mesh.visual = trimesh.visual.ColorVisuals(mesh=mesh, vertex_colors=colors)
+    return mesh
+
+
+class TripoSrGenerator:
+    """Лениво загружает модель при первом задании и переиспользует её."""
+
+    def __init__(self, weights_dir, allow_download=False, mc_resolution=256,
+                 max_mem_gb=None, device="auto"):
+        self.weights_dir = weights_dir
+        self.allow_download = allow_download
+        self.mc_resolution = mc_resolution
+        self.max_mem_gb = max_mem_gb
+        self.device_requested = (device or "auto").lower()
+        self.model = None
+        self.device = None
+        self._legacy = False
+
+    def _resolve_device(self):
+        """auto: MPS (Apple Silicon) -> CUDA -> CPU; иначе запрошенное или CPU."""
+        import torch
+        requested = self.device_requested
+        if requested in ("auto", "mps") and torch.backends.mps.is_available():
+            return torch.device("mps")
+        if requested in ("auto", "cuda") and torch.cuda.is_available():
+            return torch.device("cuda")
+        if requested not in ("auto", "cuda", "mps", "cpu"):
+            log_stage("неизвестный WORKER_DEVICE=%s, использую cpu" % requested)
+        return torch.device("cpu")
+
+    def _memory_guard(self, stage):
+        if not self.max_mem_gb:
+            return
+        available = _available_memory_gb()
+        if available is None:
+            return  # не Linux — не контролируем
+        if available < self.max_mem_gb:
+            raise TripoSrError(
+                "%s: свободной памяти %.1f GiB < WORKER_MAX_MEM_GB=%s GiB"
+                % (stage, available, self.max_mem_gb)
+            )
+        log_stage("%s: свободно %.1f GiB (лимит %s GiB)"
+                  % (stage, available, self.max_mem_gb))
+
+    def _load_model(self):
+        import torch
+        weights_dir = resolve_weights(self.weights_dir, self.allow_download)
+        self._memory_guard("загрузка модели")
+        device = self._resolve_device()
+        log_stage("загружаю TripoSR из %s (device=%s)" % (weights_dir, device))
+        started = time.time()
+        try:
+            from tsr.system import TSR
+            model = TSR.from_pretrained(
+                weights_dir, config_name="config.yaml", weight_name="model.ckpt"
+            )
+            self._legacy = False
+        except ImportError as error:
+            # Старый API (другая версия TripoSR): TripoSRModel.
+            log_stage("новый API TSR недоступен (%s), пробую старый TripoSRModel"
+                      % type(error).__name__)
+            from tsr.models.tokenizers.triposr import TripoSRModel
+            model = TripoSRModel.from_pretrained(weights_dir)
+            self._legacy = True
+        model.to(device)
+        model.eval()
+        if not self._legacy and hasattr(model, "renderer"):
+            # Чанкинг снижает пик памяти при marching cubes на CPU.
+            try:
+                model.renderer.set_chunk_size(8192)
+            except AttributeError:
+                pass
+        self.model = model
+        self.device = device
+        log_stage("TripoSR загружен за %.1fs" % (time.time() - started))
+
+    def generate(self, image_bytes):
+        """image_bytes (JPEG/PNG) -> байты GLB с vertex colors."""
+        if self.model is None:
+            self._load_model()
+        image = _load_rgb_image(image_bytes)
+        self._memory_guard("генерация")
+        if self._legacy:
+            return self._generate_legacy(image)
+        return self._generate_current(image)
+
+    def _generate_current(self, image):
+        import torch
+        started = time.time()
+        log_stage("TripoSR: инференс (device=%s)" % self.device)
+        try:
+            with torch.no_grad():
+                scene_codes = self.model([image], device=self.device)
+        except RuntimeError as error:
+            # Отдельные операции могут не поддерживаться на MPS; пробуем CPU.
+            if str(self.device) != "mps":
+                raise
+            log_stage("инференс на MPS упал (%s: %s); повторяю на CPU"
+                      % (type(error).__name__, error))
+            self.model.to("cpu")
+            self.device = torch.device("cpu")
+            with torch.no_grad():
+                scene_codes = self.model([image], device=self.device)
+        log_stage("TripoSR: инференс завершён за %.1fs" % (time.time() - started))
+        started = time.time()
+        log_stage("TripoSR: извлечение меша (marching cubes, resolution=%s)"
+                  % self.mc_resolution)
+        meshes = self.model.extract_mesh(
+            scene_codes, has_vertex_color=True, resolution=self.mc_resolution
+        )
+        if not meshes:
+            raise TripoSrError("TripoSR вернул пустой список мешей")
+        log_stage("TripoSR: меш извлечён за %.1fs" % (time.time() - started))
+        return self._export_glb(meshes[0])
+
+    def _generate_legacy(self, image):
+        import torch
+        log_stage("TripoSR (старый API): инференс")
+        with torch.no_grad():
+            outputs = self.model(image, device=self.device)
+        mesh = _mesh_from_legacy_outputs(outputs)
+        return self._export_glb(mesh)
+
+    def _export_glb(self, mesh):
+        started = time.time()
+        log_stage("TripoSR: экспорт GLB (вершин: %d, граней: %d)"
+                  % (len(mesh.vertices), len(mesh.faces)))
+        _normalize_vertex_colors(mesh)
+        glb = mesh.export(file_type="glb")
+        if isinstance(glb, str):  # на случай записи в файл
+            with open(glb, "rb") as handle:
+                glb = handle.read()
+        glb = bytes(glb)
+        if not glb.startswith(b"glTF"):
+            raise TripoSrError("экспорт GLB не начинается с b'glTF'")
+        log_stage("TripoSR: GLB готов, %d байт за %.1fs"
+                  % (len(glb), time.time() - started))
+        return glb
+
+
+def create_triposr_generator(weights_dir, allow_download=False, mc_resolution=256,
+                             max_mem_gb=None, device="auto"):
+    """Фабрика генератора полного режима (модель грузится лениво)."""
+    return TripoSrGenerator(
+        weights_dir=weights_dir,
+        allow_download=allow_download,
+        mc_resolution=mc_resolution,
+        max_mem_gb=max_mem_gb,
+        device=device,
+    )
+
+
+if __name__ == "__main__":
+    print("TripoSR доступен: %s" % available())
+    print("требуемые файлы весов: %s (в WEIGHTS_DIR)" % ", ".join(REQUIRED_WEIGHT_FILES))
+    print("закреплённый коммит: 107cefdc244c39106fa830359024f6a2f1c78871")

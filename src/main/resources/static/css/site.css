@@ -1897,3 +1897,405 @@ dialog .button {
 .account-controls { display: flex; align-items: center; gap: 12px; }
 .signed-in-user { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--purple-dark); }
 @media(max-width: 520px) { .signed-in-user { display: none; } }
+
+/* --- Загрузка, статус задания и коллекция (feature/upload-queue) --- */
+
+.job-status {
+  margin-top:16px;
+  border:1px solid #ece6f3;
+  border-radius:13px;
+  padding:14px;
+  background:#fcfbfe
+}
+
+.job-status-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px
+}
+
+.status-badge {
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  font-size:11px;
+  font-weight:550;
+  border-radius:20px;
+  padding:5px 10px;
+  white-space:nowrap
+}
+
+.status-badge:before {
+  content:'';
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:currentColor
+}
+
+.status-queued {
+  background:#f2edf9;
+  color:#8f79b8
+}
+
+.status-running {
+  background:#f9ece5;
+  color:#c79570
+}
+
+.status-done {
+  background:#e9f1ee;
+  color:#7ba391
+}
+
+.status-failed {
+  background:#fdeeee;
+  color:#c05f6a
+}
+
+.job-detail {
+  margin:10px 0 0;
+  font-size:12px;
+  color:#8b8493;
+  line-height:1.6
+}
+
+.job-progress {
+  margin-top:12px;
+  height:6px;
+  border-radius:6px;
+  background:#efeaf6;
+  overflow:hidden
+}
+
+.job-progress-bar {
+  display:block;
+  height:100%;
+  width:45%;
+  border-radius:6px;
+  background:linear-gradient(90deg,#c9b4e8,#a58ac5);
+  animation:job-slide 1.4s ease-in-out infinite
+}
+
+@keyframes job-slide {
+  0% { transform:translateX(-110%) }
+  100% { transform:translateX(330%) }
+}
+
+.job-error {
+  margin-top:12px
+}
+
+.figure-section {
+  padding-top:44px;
+  scroll-margin-top:24px
+}
+
+.figure-layout {
+  display:grid;
+  grid-template-columns:1.4fr 1fr;
+  gap:24px;
+  align-items:start
+}
+
+.figure-stage {
+  height:340px
+}
+
+.figure-stage model-viewer:not(:defined),
+.guest-stage model-viewer:not(:defined) {
+  background:none
+}
+
+.figure-actions {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:18px 24px 6px
+}
+
+.figure-status-note {
+  font-size:12px;
+  color:#a598af;
+  line-height:1.5
+}
+
+.share-panel {
+  margin:6px 24px 20px;
+  padding:16px;
+  border:1px solid #ece6f3;
+  border-radius:13px;
+  background:#fbfaff
+}
+
+.share-panel .share-row {
+  margin-top:0
+}
+
+.share-row {
+  display:flex;
+  gap:8px;
+  margin-top:14px
+}
+
+.share-row input {
+  flex:1;
+  min-width:0;
+  font:inherit;
+  font-size:13px;
+  color:var(--ink);
+  background:#f7f4fb;
+  border:1px solid #e7e2ef;
+  border-radius:9px;
+  padding:11px 12px
+}
+
+.share-row .button {
+  padding:10px 14px;
+  min-height:42px;
+  font-size:12px;
+  border-radius:9px
+}
+
+.share-note {
+  margin:12px 0 0;
+  font-size:12px;
+  color:#a598af;
+  line-height:1.6
+}
+
+.share-qr-wrap {
+  display:flex;
+  justify-content:center;
+  background:#faf8fd;
+  border:1px solid #ece6f3;
+  border-radius:13px;
+  padding:16px;
+  margin-top:16px
+}
+
+.share-qr-wrap img {
+  width:180px;
+  height:180px;
+  display:block;
+  background:#fff;
+  border-radius:8px
+}
+
+.figures-card {
+  padding:24px
+}
+
+.figures-heading {
+  margin-bottom:16px
+}
+
+.figures-list {
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:flex;
+  flex-direction:column;
+  gap:10px
+}
+
+.figure-item {
+  border:1px solid #ece6f3;
+  border-radius:12px;
+  padding:12px 14px;
+  background:#fcfbfe
+}
+
+.figure-item-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px
+}
+
+.figure-item-row {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-top:8px
+}
+
+.figure-item-title {
+  font-size:13px;
+  font-weight:550;
+  color:#5f546e
+}
+
+.figure-mock {
+  font-size:10px;
+  color:#ae96c5;
+  background:#f7f2fc;
+  border:1px solid #e8dff3;
+  border-radius:6px;
+  padding:3px 6px
+}
+
+.figure-date {
+  font-size:11px;
+  color:#aaa1ae
+}
+
+.figure-item-actions {
+  display:flex;
+  gap:8px;
+  margin-top:10px
+}
+
+.figure-item-actions .button {
+  flex:1;
+  padding:8px 10px;
+  min-height:34px;
+  font-size:11px
+}
+
+.figure-item-actions .button:disabled,
+.figure-actions .button:disabled {
+  opacity:.55;
+  cursor:not-allowed
+}
+
+.figures-empty {
+  margin:0;
+  font-size:13px;
+  color:#a598af;
+  line-height:1.7
+}
+
+.figures-error {
+  margin-top:14px
+}
+
+/* --- Гостевой режим /f/{token} --- */
+
+.guest-badge {
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  font-size:12px;
+  color:#8f79b8;
+  background:#f2edf9;
+  border:1px solid #e7dff5;
+  border-radius:20px;
+  padding:7px 12px;
+  white-space:nowrap
+}
+
+.guest-badge svg {
+  width:14px;
+  height:14px
+}
+
+.guest-mode .header nav {
+  display:none
+}
+
+.guest-section {
+  padding-top:30px;
+  scroll-margin-top:30px
+}
+
+.guest-heading {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:6px;
+  margin-bottom:24px;
+  text-align:center
+}
+
+.guest-subtitle {
+  margin:0;
+  color:#8b8493;
+  font-size:14px
+}
+
+.guest-layout {
+  display:grid;
+  grid-template-columns:1.4fr 1fr;
+  gap:24px;
+  align-items:start
+}
+
+.guest-card {
+  padding:24px
+}
+
+.guest-stage {
+  height:420px;
+  margin:0
+}
+
+.guest-side {
+  display:flex;
+  flex-direction:column;
+  gap:24px
+}
+
+.guest-share-card,
+.guest-qr-card {
+  padding:24px
+}
+
+.guest-share-card .card-heading,
+.guest-qr-card .card-heading {
+  margin-bottom:16px
+}
+
+@media(max-width:1050px) {
+  .figure-layout,
+  .guest-layout {
+    grid-template-columns:1fr
+  }
+  .guest-side {
+    flex-direction:row
+  }
+  .guest-side .card {
+    flex:1
+  }
+  .guest-stage {
+    height:360px
+  }
+}
+
+@media(max-width:760px) {
+  .guest-side {
+    flex-direction:column
+  }
+  .figure-stage {
+    height:380px
+  }
+  .guest-stage {
+    height:380px
+  }
+}
+
+@media(max-width:520px) {
+  .figure-stage,
+  .guest-stage {
+    height:330px
+  }
+  .share-row {
+    flex-direction:column
+  }
+  .figure-actions {
+    flex-direction:column;
+    align-items:stretch
+  }
+  .share-qr-wrap img {
+    width:150px;
+    height:150px
+  }
+  .guest-heading h2 {
+    font-size:22px
+  }
+  .guest-subtitle {
+    font-size:13px
+  }
+}

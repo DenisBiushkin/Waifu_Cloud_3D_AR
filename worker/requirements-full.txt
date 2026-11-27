@@ -1,0 +1,18 @@
+# Полный режим: TripoSR на CPU (целевая машина x86_64, Ryzen 7, 32 GB RAM).
+# torch ставится CPU-сборкой с индекса PyTorch (колесо +cpu); остальное —
+# с PyPI. TripoSR устанавливается из закреплённого коммита репозитория
+# в Dockerfile (у репозитория нет setup.py, pip install git+ невозможен).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.2.2+cpu
+numpy==1.26.4
+trimesh==4.0.5
+Pillow==10.1.0
+omegaconf==2.3.0
+einops==0.7.0
+transformers==4.35.0
+huggingface-hub==0.17.3
+rembg==2.0.57
+imageio==2.34.2
+requests==2.32.5
+# Marching cubes для TripoSR (из репозитория; тегов нет, как в requirements TripoSR)
+git+https://github.com/tatsy/torchmcubes.git

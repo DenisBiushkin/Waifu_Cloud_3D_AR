@@ -94,6 +94,29 @@ Admin REST API. PUT клиента сам не назначает default client
 прописывает их явно; существующие пользователи, credentials и данные realm
 сохраняются.
 
+## Воркер и публичные ссылки
+
+Помимо клиента SPA `waifu-web`, realm содержит конфиденциальный клиент
+`waifu-worker` (client credentials, секрет из `WORKER_CLIENT_SECRET` в `.env`).
+Его токены получают realm-роль `worker`, которая открывает только
+`/internal/**`; роль `user` туда не пускает. Роль `worker` назначена
+service-account пользователю `service-account-waifu-worker`.
+
+Назначение роли происходит двумя путями:
+
+- при **первом** импорте realm запись `service-account-waifu-worker` в
+  `"users"` файла `infra/keycloak/waifu-realm.json` связывается с автоматически
+  созданным service account клиента;
+- `tools/sync_keycloak.py` дополнительно назначает роль `worker` через
+  `role-mappings` API — это гарантированный путь для уже импортированного realm
+  (realm import не перезаписывает существующие realms).
+
+После изменений в Keycloak-конфигурации выполнять `python3 tools/sync_keycloak.py`;
+`WORKER_CLIENT_SECRET` генерируется в `.env` скриптом `tools/init_env.py`.
+
+Публичные маршруты `/f/{shareToken}` (страница, `model.glb`, `qr.png`) не требуют
+авторизации; модель и QR доступны только по действующему токену ссылки.
+
 ## Ресурсные ограничения
 
 Лимиты в `compose.yaml` рассчитаны на Mac с 16 GiB RAM:

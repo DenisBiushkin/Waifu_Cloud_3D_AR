@@ -8,12 +8,16 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtGra
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 public final class KeycloakAuthoritiesConverter implements Converter<Jwt, Collection<GrantedAuthority>> {
+	/** Realm roles granted to API users and to generation workers. */
+	private static final Set<String> REALM_ROLES = Set.of("user", "worker");
+
 	@Override public Collection<GrantedAuthority> convert(Jwt jwt) {
 		var authorities = new LinkedHashSet<GrantedAuthority>(new JwtGrantedAuthoritiesConverter().convert(jwt));
 		if (jwt.getClaim("realm_access") instanceof Map<?, ?> access && access.get("roles") instanceof Collection<?> roles) {
-			for (Object role : roles) if (role instanceof String name && !name.isBlank()) {
+			for (Object role : roles) if (role instanceof String name && REALM_ROLES.contains(name)) {
 				authorities.add(new SimpleGrantedAuthority("ROLE_" + name));
 			}
 		}
