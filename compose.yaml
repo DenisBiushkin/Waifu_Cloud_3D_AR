@@ -165,6 +165,8 @@ services:
       WEIGHTS_DIR: /weights
       WORKER_DOWNLOAD_WEIGHTS: ${WORKER_DOWNLOAD_WEIGHTS:-0}
       WORKER_MOCK_FALLBACK: ${WORKER_MOCK_FALLBACK:-1}
+      WORKER_MAX_RESOLUTION: ${WORKER_MAX_RESOLUTION:-512}
+      WORKER_FORCE_RESOLUTION: ${WORKER_FORCE_RESOLUTION:-}
     volumes:
       - triposr-weights:/weights
     depends_on:

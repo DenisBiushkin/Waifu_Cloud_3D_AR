@@ -25,6 +25,10 @@ public class GenerationJobEntity {
 	@Column(name = "status", nullable = false, length = 16)
 	private JobStatus status;
 
+	/** Lowercase quality preset name (auto/fast/standard/high/max); the worker picks the resolution. */
+	@Column(name = "quality", nullable = false, length = 16)
+	private String quality = "auto";
+
 	@Column(name = "attempt", nullable = false)
 	private int attempt;
 
@@ -54,6 +58,7 @@ public class GenerationJobEntity {
 		Instant now = Instant.now();
 		if (createdAt == null) createdAt = now;
 		if (updatedAt == null) updatedAt = now;
+		if (quality == null) quality = "auto";
 	}
 
 	@PreUpdate

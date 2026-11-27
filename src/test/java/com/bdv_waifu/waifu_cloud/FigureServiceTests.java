@@ -65,9 +65,10 @@ class FigureServiceTests {
 	@Test
 	void uploadAcceptsJpegAndQueuesOneJob() throws Exception {
 		byte[] bytes = jpeg();
-		var result = service.upload(OWNER, List.of(file("photo.jpg", "image/jpeg", bytes)));
+		var result = service.upload(OWNER, List.of(file("photo.jpg", "image/jpeg", bytes)), null);
 
 		assertEquals(JobStatus.QUEUED.name(), result.status());
+		assertEquals("auto", result.quality());
 		assertEquals(1, result.photoCount());
 		assertNotNull(result.figureId());
 		assertNotNull(result.jobId());
@@ -91,6 +92,7 @@ class FigureServiceTests {
 		assertEquals(result.jobId(), job.getId());
 		assertEquals(figure.getId(), job.getFigureId());
 		assertEquals(JobStatus.QUEUED, job.getStatus());
+		assertEquals("auto", job.getQuality());
 		assertEquals(0, job.getAttempt());
 		assertEquals(3, job.getMaxAttempts());
 	}
@@ -98,7 +100,7 @@ class FigureServiceTests {
 	@Test
 	void uploadAcceptsPngWithPngContentType() throws Exception {
 		byte[] bytes = png();
-		var result = service.upload(OWNER, List.of(file("photo.png", "image/png", bytes)));
+		var result = service.upload(OWNER, List.of(file("photo.png", "image/png", bytes)), null);
 		assertEquals(JobStatus.QUEUED.name(), result.status());
 		assertEquals(1, result.photoCount());
 		verify(storage).put(argThat(key -> key.endsWith("/photos/1.png")),
@@ -110,7 +112,7 @@ class FigureServiceTests {
 		byte[] jpg = jpeg();
 		byte[] png = png();
 		var result = service.upload(OWNER, List.of(file("first.jpg", "image/jpeg", jpg),
-			file("second.png", "image/png", png)));
+			file("second.png", "image/png", png)), null);
 
 		assertEquals(2, result.photoCount());
 		verify(storage).put(argThat(key -> key.endsWith("/photos/1.jpg")),
@@ -131,7 +133,7 @@ class FigureServiceTests {
 	void uploadRejectsContentWithoutJpegOrPngMagicBytes() {
 		byte[] bytes = "not an image at all, just plain text".getBytes();
 		assertThrows(BadRequestException.class, () -> service.upload(OWNER,
-			List.of(file("x.jpg", "image/jpeg", bytes))));
+			List.of(file("x.jpg", "image/jpeg", bytes)), null));
 		verify(storage, never()).put(anyString(), any(), anyLong(), any());
 		verify(figures, never()).save(any());
 	}
@@ -142,30 +144,30 @@ class FigureServiceTests {
 		bytes[0] = (byte) 0xFF; bytes[1] = (byte) 0xD8; bytes[2] = (byte) 0xFF;
 		for (int i = 3; i < bytes.length; i++) bytes[i] = 0x7F;
 		assertThrows(BadRequestException.class, () -> service.upload(OWNER,
-			List.of(file("fake.jpg", "image/jpeg", bytes))));
+			List.of(file("fake.jpg", "image/jpeg", bytes)), null));
 		verify(figures, never()).save(any());
 	}
 
 	@Test
 	void uploadRejectsEmptyFile() {
 		assertThrows(BadRequestException.class,
-			() -> service.upload(OWNER, List.of(file("empty.jpg", "image/jpeg", new byte[0]))));
+			() -> service.upload(OWNER, List.of(file("empty.jpg", "image/jpeg", new byte[0])), null));
 	}
 
 	@Test
 	void uploadRejectsFileAboveConfiguredLimit() {
 		byte[] bytes = new byte[2048];
 		assertThrows(PayloadTooLargeException.class,
-			() -> service.upload(OWNER, List.of(file("big.jpg", "image/jpeg", bytes))));
+			() -> service.upload(OWNER, List.of(file("big.jpg", "image/jpeg", bytes)), null));
 		verify(storage, never()).put(anyString(), any(), anyLong(), any());
 	}
 
 	@Test
 	void uploadRejectsNoPhotosAndMoreThanMaxPhotos() {
-		assertThrows(BadRequestException.class, () -> service.upload(OWNER, List.of()));
+		assertThrows(BadRequestException.class, () -> service.upload(OWNER, List.of(), null));
 		List<MultipartFile> nine = new ArrayList<>();
 		for (int i = 0; i < 9; i++) nine.add(file("p" + i + ".jpg", "image/jpeg", jpeg()));
-		assertThrows(BadRequestException.class, () -> service.upload(OWNER, nine));
+		assertThrows(BadRequestException.class, () -> service.upload(OWNER, nine, null));
 		verify(storage, never()).put(anyString(), any(), anyLong(), any());
 	}
 
@@ -173,7 +175,7 @@ class FigureServiceTests {
 	void secondCorruptPhotoIsRejectedWithItsNumber() {
 		var failure = assertThrows(BadRequestException.class, () -> service.upload(OWNER, List.of(
 			file("ok.jpg", "image/jpeg", jpeg()),
-			file("broken.jpg", "image/jpeg", "not an image".getBytes()))));
+			file("broken.jpg", "image/jpeg", "not an image".getBytes())), null));
 		assertTrue(failure.getMessage().contains("фото 2"), failure.getMessage());
 		verify(storage, never()).put(anyString(), any(), anyLong(), any());
 		verify(figures, never()).save(any());
@@ -185,7 +187,7 @@ class FigureServiceTests {
 		doThrow(new StorageException("bucket unavailable", new RuntimeException("boom")))
 			.when(storage).put(anyString(), any(), anyLong(), any());
 		assertThrows(StorageException.class, () -> service.upload(OWNER,
-			List.of(file("photo.jpg", "image/jpeg", bytes))));
+			List.of(file("photo.jpg", "image/jpeg", bytes)), null));
 		verify(figures, never()).save(any());
 		verify(photos, never()).save(any());
 		verify(jobs, never()).save(any());
@@ -197,7 +199,7 @@ class FigureServiceTests {
 			.when(storage).put(argThat(key -> key.endsWith("/photos/2.jpg")), any(), anyLong(), any());
 		assertThrows(StorageException.class, () -> service.upload(OWNER, List.of(
 			file("first.jpg", "image/jpeg", jpeg()),
-			file("second.jpg", "image/jpeg", jpeg()))));
+			file("second.jpg", "image/jpeg", jpeg())), null));
 		verify(storage).delete(argThat(key -> key.endsWith("/photos/1.jpg")));
 		verify(figures, never()).save(any());
 		verify(photos, never()).save(any());
@@ -208,9 +210,47 @@ class FigureServiceTests {
 		doThrow(new RuntimeException("db down")).when(figures).save(any());
 		assertThrows(RuntimeException.class, () -> service.upload(OWNER, List.of(
 			file("first.jpg", "image/jpeg", jpeg()),
-			file("second.jpg", "image/jpeg", jpeg()))));
+			file("second.jpg", "image/jpeg", jpeg())), null));
 		verify(storage).delete(argThat(key -> key.endsWith("/photos/1.jpg")));
 		verify(storage).delete(argThat(key -> key.endsWith("/photos/2.jpg")));
+	}
+
+	@Test
+	void uploadStoresRequestedQualityPreset() throws Exception {
+		var result = service.upload(OWNER, List.of(file("photo.jpg", "image/jpeg", jpeg())), "high");
+		assertEquals("high", result.quality());
+		var jobCaptor = ArgumentCaptor.forClass(GenerationJobEntity.class);
+		verify(jobs).save(jobCaptor.capture());
+		assertEquals("high", jobCaptor.getValue().getQuality());
+	}
+
+	@Test
+	void uploadParsesQualityCaseInsensitively() throws Exception {
+		var result = service.upload(OWNER, List.of(file("photo.jpg", "image/jpeg", jpeg())), "MAX");
+		assertEquals("max", result.quality());
+		var jobCaptor = ArgumentCaptor.forClass(GenerationJobEntity.class);
+		verify(jobs).save(jobCaptor.capture());
+		assertEquals("max", jobCaptor.getValue().getQuality());
+	}
+
+	@Test
+	void uploadDefaultsQualityToAuto() throws Exception {
+		var result = service.upload(OWNER, List.of(file("photo.jpg", "image/jpeg", jpeg())), null);
+		assertEquals("auto", result.quality());
+		var jobCaptor = ArgumentCaptor.forClass(GenerationJobEntity.class);
+		verify(jobs).save(jobCaptor.capture());
+		assertEquals("auto", jobCaptor.getValue().getQuality());
+	}
+
+	@Test
+	void uploadRejectsUnknownQualityWithoutStoringAnything() {
+		var failure = assertThrows(BadRequestException.class, () -> service.upload(OWNER,
+			List.of(file("photo.jpg", "image/jpeg", jpeg())), "ultra"));
+		assertTrue(failure.getMessage().contains("auto, fast, standard, high, max"), failure.getMessage());
+		verify(storage, never()).put(anyString(), any(), anyLong(), any());
+		verify(figures, never()).save(any());
+		verify(photos, never()).save(any());
+		verify(jobs, never()).save(any());
 	}
 
 	private MockMultipartFile file(String name, String contentType, byte[] bytes) {

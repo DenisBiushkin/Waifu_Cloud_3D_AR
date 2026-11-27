@@ -110,11 +110,22 @@
         </div>
         <p class="inline-error" id="upload-error" role="alert" hidden></p>
         <div class="photo-tip"><span>✧</span><p>Фигурка целиком, хороший свет и простой фон.<br>Так магия сработает лучше.</p></div>
+        <div class="quality-field">
+          <label class="quality-label" for="quality-select">Качество реконструкции</label>
+          <select class="quality-select" id="quality-select" title="Авто — максимум по свободной памяти (на 16 ГБ обычно 384; с запущенным Docker меньше). Фиксированные пресеты выполняются как выбраны; max=512 на 16 ГБ идёт с тяжёлым свопом.">
+            <option value="auto" selected>Авто (максимум под память машины)</option>
+            <option value="fast">Быстрая (128)</option>
+            <option value="standard">Стандартная (256)</option>
+            <option value="high">Высокая (384)</option>
+            <option value="max">Максимум (512, нужен большой объём RAM)</option>
+          </select>
+          <p class="quality-hint">Авто — максимум по свободной памяти (на 16 ГБ обычно 384; с запущенным Docker меньше). Фиксированные пресеты выполняются как выбраны; max=512 на 16 ГБ идёт с тяжёлым свопом.</p>
+        </div>
         <button class="button button-primary generate-button" id="generate-button" disabled><svg><use href="#i-sparkles"/></svg><span>Создать 3D-фигурку</span></button>
         <p class="local-note"><svg><use href="#i-lock"/></svg> Пока фото остаётся только в твоём браузере</p>
         <div class="processing-note" id="processing-note" role="status" hidden><svg><use href="#i-info"/></svg><span>Отправляем фотографии и строим 3D-модель. Обычно это занимает пару минут — не закрывай страницу.</span></div>
         <div class="job-status" id="job-status" role="status" hidden>
-          <div class="job-status-head"><span class="job-badge status-badge status-queued" id="job-badge">В очереди</span><span class="demo-badge job-mock" id="job-mock-badge" hidden>ДЕМО-МОДЕЛЬ</span></div>
+          <div class="job-status-head"><div class="job-status-main"><span class="job-badge status-badge status-queued" id="job-badge">В очереди</span><span class="quality-badge" id="job-quality" hidden></span></div><span class="demo-badge job-mock" id="job-mock-badge" hidden>ДЕМО-МОДЕЛЬ</span></div>
           <p class="job-detail" id="job-detail"></p>
           <p class="job-frame" id="job-frame" hidden></p>
           <div class="job-progress" id="job-progress" hidden><span class="job-progress-bar"></span></div>

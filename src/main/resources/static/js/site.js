@@ -23,6 +23,8 @@
   const POLL_TIMEOUT_MS = 10 * 60 * 1000;
   const STATUS_LABELS = Object.freeze({ QUEUED: 'В очереди', RUNNING: 'Строим модель', DONE: 'Готово', FAILED: 'Ошибка' });
   const STATUS_CLASSES = Object.freeze({ QUEUED: 'status-queued', RUNNING: 'status-running', DONE: 'status-done', FAILED: 'status-failed' });
+  const QUALITY_LABELS = Object.freeze({ auto: 'Авто', fast: 'Быстрая', standard: 'Стандартная', high: 'Высокая', max: 'Максимум' });
+  const DEFAULT_QUALITY = 'auto';
 
   const MAX_PHOTOS = 8;
   let selectedFiles = [];
@@ -207,6 +209,19 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  // ---------- Качество генерации ----------
+
+  // Читаемое название пресета качества (auto|fast|standard|high|max) или ''.
+  function qualityLabel(value) {
+    return (value && QUALITY_LABELS[value]) || '';
+  }
+
+  // Значение селектора качества; если элемента нет или значение неизвестно — auto.
+  function selectedQuality() {
+    const select = $('#quality-select');
+    return (select && QUALITY_LABELS[select.value]) ? select.value : DEFAULT_QUALITY;
+  }
+
   // ---------- Статус задания ----------
 
   function setJobVisible(visible) {
@@ -220,6 +235,14 @@
     badge.className = `job-badge status-badge ${STATUS_CLASSES[status] || 'status-queued'}`;
     $('#job-mock-badge').hidden = !job || !job.mock;
     $('#job-error').hidden = true;
+    const qualityBadge = $('#job-quality');
+    const qualityName = qualityLabel(job && job.quality);
+    if (qualityName) {
+      qualityBadge.textContent = `Качество: ${qualityName}`;
+      qualityBadge.hidden = false;
+    } else {
+      qualityBadge.hidden = true;
+    }
     const detail = $('#job-detail');
     const progress = $('#job-progress');
     const frame = $('#job-frame');
@@ -269,9 +292,10 @@
     $('#upload-error').hidden = true;
     $('#processing-note').hidden = false;
     setJobVisible(false);
+    const quality = selectedQuality();
     let created;
     try {
-      created = await api().uploadMultipartMulti('/api/figures', selectedFiles);
+      created = await api().uploadMultipartMulti('/api/figures', selectedFiles, { quality });
     } catch (error) {
       $('#processing-note').hidden = true;
       generate.disabled = selectedFiles.length === 0;
@@ -279,8 +303,8 @@
       return;
     }
     clearPhotos();
-    trackedUpload = { figureId: created.figureId, jobId: created.jobId };
-    renderJobStatus({ status: created.status || 'QUEUED', attempt: null, mock: Boolean(created.mock), photoCount: created.photoCount });
+    trackedUpload = { figureId: created.figureId, jobId: created.jobId, quality };
+    renderJobStatus({ status: created.status || 'QUEUED', attempt: null, mock: Boolean(created.mock), photoCount: created.photoCount, quality: created.quality || quality });
     $('#figure-section').hidden = false;
     try { await refreshFigures(); } catch { /* список обновится позже */ }
     announce('Фотографии отправлены. Статус обработки виден в студии.');
@@ -290,6 +314,7 @@
   async function trackJob(jobId, figureId) {
     const generation = ++trackerGeneration;
     const startedAt = Date.now();
+    let consecutiveErrors = 0;
     while (trackerGeneration === generation) {
       if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
         renderJobError('Обработка заняла больше десяти минут. Обнови страницу и проверь коллекцию.');
@@ -298,7 +323,15 @@
       let job;
       try {
         job = await api().requestJson(`/api/jobs/${jobId}`);
+        consecutiveErrors = 0;
       } catch (error) {
+        // 512 на 16 ГБ может на время «подвесить» API/БД из-за свопа:
+        // не сдаёмся на первом 500, а повторяем опрос ~20 секунд.
+        consecutiveErrors += 1;
+        if (consecutiveErrors < 10) {
+          await sleep(POLL_INTERVAL_MS);
+          continue;
+        }
         renderJobError(error.message || 'Не удалось узнать статус обработки.');
         break;
       }
@@ -381,12 +414,16 @@
   }
 
   function figurePhotosText(figure) {
-    if (!figure || !Number.isInteger(figure.photoCount) || figure.photoCount <= 0) return '';
-    let text = `${figure.photoCount} фото`;
-    if (figure.status === 'DONE' && figure.selectedOrdinal != null && Number.isInteger(figure.selectedOrdinal)) {
-      text += ` · кадр ${figure.selectedOrdinal}/${figure.photoCount}`;
+    const parts = [];
+    if (figure && Number.isInteger(figure.photoCount) && figure.photoCount > 0) {
+      parts.push(`${figure.photoCount} фото`);
+      if (figure.status === 'DONE' && figure.selectedOrdinal != null && Number.isInteger(figure.selectedOrdinal)) {
+        parts.push(`кадр ${figure.selectedOrdinal}/${figure.photoCount}`);
+      }
     }
-    return text;
+    const quality = qualityLabel(figure && figure.quality);
+    if (quality) parts.push(quality);
+    return parts.join(' · ');
   }
 
   function buildFigureItem(figure) {

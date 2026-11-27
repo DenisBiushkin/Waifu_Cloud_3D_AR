@@ -50,8 +50,8 @@ public class JobService {
 		FigureEntity figure = figures.findById(job.getFigureId()).orElseThrow(() -> new NotFoundException("Фигура не найдена"));
 		if (!figure.getUserId().equals(userId)) throw new NotFoundException("Задание не найдено");
 		List<FigurePhotoEntity> figurePhotos = photos.findByFigureIdOrderByOrdinalAsc(figure.getId());
-		return new JobStatusDto(job.getId(), job.getStatus().name(), job.getAttempt(), job.getErrorMessage(),
-			figure.isMock(), figurePhotos.size(), selectedOrdinal(figurePhotos));
+		return new JobStatusDto(job.getId(), job.getStatus().name(), job.getQuality(), job.getAttempt(),
+			job.getErrorMessage(), figure.isMock(), figurePhotos.size(), selectedOrdinal(figurePhotos));
 	}
 
 	/** Atomically claims the oldest QUEUED job with attempts left, or 404 when the queue is empty. */
@@ -66,7 +66,7 @@ public class JobService {
 			.map(photo -> new PhotoRefDto(photo.getOrdinal(),
 				"/internal/jobs/" + job.getId() + "/source/" + photo.getOrdinal()))
 			.toList();
-		return new ClaimJobDto(job.getId(), job.getFigureId(), job.getAttempt(), leaseToken,
+		return new ClaimJobDto(job.getId(), job.getFigureId(), job.getQuality(), job.getAttempt(), leaseToken,
 			properties.leaseSeconds(), "/internal/jobs/" + job.getId() + "/source", refs);
 	}
 

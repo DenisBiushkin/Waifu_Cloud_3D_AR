@@ -19,6 +19,8 @@ import time
 
 import numpy as np
 
+import memory_info
+
 WEIGHTS_REPO = "stabilityai/TripoSR"
 REQUIRED_WEIGHT_FILES = ("config.yaml", "model.ckpt")
 
@@ -102,18 +104,6 @@ def _load_rgb_image(image_bytes):
         raise TripoSrError(
             "не удалось прочитать изображение: %s: %s" % (type(error).__name__, error)
         ) from error
-
-
-def _available_memory_gb():
-    """Доступная память (GiB) по /proc/meminfo; None вне Linux."""
-    try:
-        with open("/proc/meminfo", "r", encoding="utf-8") as handle:
-            for line in handle:
-                if line.startswith("MemAvailable:"):
-                    return int(line.split()[1]) / (1024.0 ** 2)  # kB -> GiB
-    except OSError:
-        pass
-    return None
 
 
 def _normalize_vertex_colors(mesh):
@@ -204,6 +194,7 @@ class TripoSrGenerator:
         self.model = None
         self.device = None
         self._legacy = False
+        self._legacy_resolution_warned = False
 
     def _resolve_device(self):
         """auto: MPS (Apple Silicon) -> CUDA -> CPU; иначе запрошенное или CPU."""
@@ -220,9 +211,9 @@ class TripoSrGenerator:
     def _memory_guard(self, stage):
         if not self.max_mem_gb:
             return
-        available = _available_memory_gb()
+        available = memory_info.available_memory_gb()
         if available is None:
-            return  # не Linux — не контролируем
+            return  # память определить не удалось — не контролируем
         if available < self.max_mem_gb:
             raise TripoSrError(
                 "%s: свободной памяти %.1f GiB < WORKER_MAX_MEM_GB=%s GiB"
@@ -263,18 +254,35 @@ class TripoSrGenerator:
         self.device = device
         log_stage("TripoSR загружен за %.1fs" % (time.time() - started))
 
-    def generate(self, image_bytes):
-        """image_bytes (JPEG/PNG) -> байты GLB с vertex colors."""
+    def generate(self, image_bytes, mc_resolution=None):
+        """image_bytes (JPEG/PNG) -> байты GLB с vertex colors.
+
+        mc_resolution — переопределение разрешения marching cubes для
+        этого вызова (quality из claim); None — self.mc_resolution.
+        Старый API TripoSR разрешение не поддерживает (игнорируется,
+        WARN один раз).
+        """
         if self.model is None:
             self._load_model()
         image = _load_rgb_image(image_bytes)
         self._memory_guard("генерация")
         if self._legacy:
+            if (mc_resolution is not None
+                    and mc_resolution != self.mc_resolution
+                    and not self._legacy_resolution_warned):
+                log_stage("старый API TripoSR не поддерживает разрешение "
+                          "marching cubes: запрос %s игнорируется (остаётся %s)"
+                          % (mc_resolution, self.mc_resolution))
+                self._legacy_resolution_warned = True
             return self._generate_legacy(image)
-        return self._generate_current(image)
+        return self._generate_current(image, mc_resolution=mc_resolution)
 
-    def _generate_current(self, image):
+    def _generate_current(self, image, mc_resolution=None):
         import torch
+        resolution = self.mc_resolution if mc_resolution is None else mc_resolution
+        if resolution != self.mc_resolution:
+            log_stage("разрешение переопределено: %s -> %s"
+                      % (self.mc_resolution, resolution))
         started = time.time()
         log_stage("TripoSR: инференс (device=%s)" % self.device)
         try:
@@ -293,9 +301,9 @@ class TripoSrGenerator:
         log_stage("TripoSR: инференс завершён за %.1fs" % (time.time() - started))
         started = time.time()
         log_stage("TripoSR: извлечение меша (marching cubes, resolution=%s)"
-                  % self.mc_resolution)
+                  % resolution)
         meshes = self.model.extract_mesh(
-            scene_codes, has_vertex_color=True, resolution=self.mc_resolution
+            scene_codes, has_vertex_color=True, resolution=resolution
         )
         if not meshes:
             raise TripoSrError("TripoSR вернул пустой список мешей")

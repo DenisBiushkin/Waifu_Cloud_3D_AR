@@ -32,19 +32,20 @@ public class FiguresController {
 	private final UserService users;
 	private final JwtUserMapper identities;
 
-	@Operation(summary = "Загрузить фотографии", description = "От 1 до 8 фото JPEG/PNG, каждое до 10 МиБ; создаёт фигурку и задание генерации. Параметр files — список фото; одиночный параметр file принимается для совместимости")
-	@ApiResponse(responseCode = "202", description = "Фигурка и задание созданы, статус QUEUED, photoCount — число фото")
-	@ApiResponse(responseCode = "400", description = "Нет фото, больше 8 фото или файл не является читаемым изображением JPEG/PNG")
+	@Operation(summary = "Загрузить фотографии", description = "От 1 до 8 фото JPEG/PNG, каждое до 10 МиБ; создаёт фигурку и задание генерации. Параметр files — список фото; одиночный параметр file принимается для совместимости. Параметр quality задаёт качество реконструкции: auto, fast, standard, high или max (регистронезависимо, по умолчанию auto)")
+	@ApiResponse(responseCode = "202", description = "Фигурка и задание созданы, статус QUEUED, photoCount — число фото, quality — выбранное качество")
+	@ApiResponse(responseCode = "400", description = "Нет фото, больше 8 фото, файл не является читаемым изображением JPEG/PNG или неизвестное значение quality")
 	@ApiResponse(responseCode = "413", description = "Какое-то фото превышает допустимый размер")
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	public FigureUploadDto upload(@AuthenticationPrincipal Jwt jwt,
 		@RequestParam(value = "files", required = false) List<MultipartFile> files,
-		@RequestParam(value = "file", required = false) MultipartFile file) {
+		@RequestParam(value = "file", required = false) MultipartFile file,
+		@RequestParam(value = "quality", required = false) String quality) {
 		List<MultipartFile> photos = new ArrayList<>();
 		if (files != null) photos.addAll(files);
 		if (file != null) photos.add(file);
-		return figures.upload(userId(jwt), photos);
+		return figures.upload(userId(jwt), photos, quality);
 	}
 
 	@Operation(summary = "Список фигурок владельца", description = "Статус фигурки совпадает со статусом её задания")

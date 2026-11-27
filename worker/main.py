@@ -7,7 +7,11 @@ realm waifu), токен в заголовке Authorization: Bearer. Однов
 
 Задание несёт до 8 фото: воркер скачивает их все, выбирает самый резкий
 кадр (вариация Лапласиана, worker/photo_select.py) и генерирует GLB по
-нему, сообщая backend выбранный selectedOrdinal (1-based).
+нему, сообщая backend выбранный selectedOrdinal (1-based). Качество
+quality из claim маппится в разрешение реконструкции marching cubes
+(см. QUALITY_TO_RESOLUTION и resolve_resolution): auto подбирает
+максимальное разрешение, которое влезает в память машины
+(worker/memory_info.py).
 
 Режимы (автовыбор кадра одинаков в обоих):
 - Mock (по умолчанию, WORKER_MOCK=1 или torch/triposr недоступны): mock_model
@@ -17,8 +21,10 @@ realm waifu), токен в заголовке Authorization: Bearer. Однов
 
 Контракт внутреннего API (см. controller/internal):
 - POST /internal/jobs/claim -> 200 {jobId, figureId, attempt, leaseToken,
-  leaseSeconds, photos:[{ordinal, sourceUrl}]} | 404. Старое поле sourceUrl
-  (одно фото) поддерживается как фолбэк: photos нет -> ordinal 1.
+  leaseSeconds, quality, photos:[{ordinal, sourceUrl}]} | 404. quality:
+  auto|fast|standard|high|max (старый backend поле не шлёт -> auto).
+  Старое поле sourceUrl (одно фото) поддерживается как фолбэк:
+  photos нет -> ordinal 1.
 - GET /internal/jobs/{id}/source/{ordinal} (X-Lease-Token) -> байты JPEG/PNG;
   409 lease потерян (задание бросаем); 404 фото нет (кадр пропускаем).
 - POST /internal/jobs/{id}/heartbeat {"leaseToken"} -> 200 | 409
@@ -41,6 +47,7 @@ from urllib.parse import urljoin
 import requests
 
 import mock_model
+import memory_info
 import photo_select
 import triposr_model
 
@@ -58,10 +65,143 @@ DEFAULTS = {
     "WORKER_MOCK_FALLBACK": "1",
     "WORKER_MAX_MEM_GB": "",
     "WORKER_MC_RESOLUTION": "256",
+    "WORKER_MAX_RESOLUTION": "512",
+    "WORKER_FORCE_RESOLUTION": "",
     "WORKER_DEVICE": "auto",
 }
 
+# Качество реконструкции из claim -> разрешение marching cubes.
+QUALITY_TO_RESOLUTION = {"fast": 128, "standard": 256, "high": 384, "max": 512}
+RESOLUTION_STEPS = [128, 256, 384, 512]
+MIN_RESOLUTION = 128
+# Доля доступной памяти, которую разрешено занять оценкой est(r) в режиме
+# auto (запас ~10% на другие процессы и пики аллокаций). Фиксированные
+# пресеты гард не понижает: пользователь выбрал их явно, а UI предупреждает
+# про max на 16 ГБ.
+MEMORY_BUDGET_FACTOR = 0.9
+
 LOG_LEVELS = ("INFO", "WARN")
+
+
+def estimate_ram_gb(resolution):
+    """Оценка пиковой RAM (GiB) для разрешения marching cubes (эвристика).
+
+    est(r) = 2.0 + 1.5*((r/256)^3) + 0.8:
+    ~2.0 GiB — веса TripoSR и инференс (постоянная часть); 1.5*((r/256)^3) —
+    сетка и промежуточные тензоры реконструкции, растущие кубически с
+    линейным размером сетки; 0.8 GiB — запас на numpy/trimesh и экспорт GLB.
+    256 -> 4.3, 384 -> 7.9, 512 -> 14.8 GiB.
+    """
+    return 2.0 + 1.5 * ((float(resolution) / 256.0) ** 3) + 0.8
+
+
+def _clip_resolution(resolution, max_resolution):
+    """Обрезает разрешение сверху max_resolution до шага сетки (мин. 128).
+
+    Нешаговое значение max_resolution -> ближайший шаг ниже; меньше 128
+    -> 128.
+    """
+    value = min(int(resolution), int(max_resolution))
+    if value < MIN_RESOLUTION:
+        return MIN_RESOLUTION
+    steps = [step for step in RESOLUTION_STEPS if step <= value]
+    return steps[-1] if steps else MIN_RESOLUTION
+
+
+def _largest_fitting(max_resolution, budget):
+    """Максимальный шаг <= max_resolution с оценкой RAM <= budget.
+
+    Если не влезает даже 128 — всё равно 128 (вызывающий WARN-ит).
+    """
+    fitting = [step for step in RESOLUTION_STEPS
+               if step <= max_resolution and estimate_ram_gb(step) <= budget]
+    return fitting[-1] if fitting else MIN_RESOLUTION
+
+
+# Сигнал по умолчанию для avail_override: измерить память через memory_info.
+_MEASURE_AVAIL = object()
+
+
+def _resolve_avail(avail_override):
+    """Доступная память (GiB) для расчёта разрешения.
+
+    avail_override: число — явное значение; None — память неизвестна;
+    _MEASURE_AVAIL (по умолчанию) — измерить через memory_info.
+    """
+    if avail_override is _MEASURE_AVAIL:
+        return memory_info.available_memory_gb()
+    if avail_override is None:
+        return None
+    return float(avail_override)
+
+
+def resolve_resolution(quality, config, avail_override=_MEASURE_AVAIL):
+    """Разрешение marching cubes для quality задания -> int.
+
+    quality: "auto"|"fast"|"standard"|"high"|"max"; None/"" (старый
+    backend без поля) -> auto; неизвестное значение -> WARN и auto.
+
+    Фиксированные quality: значение из QUALITY_TO_RESOLUTION, обрезанное
+    сверху WORKER_MAX_RESOLUTION (config["max_resolution"]), выполняется
+    как выбрано. Гард памяти применяется только к auto: при нехватке
+    пишется WARN, но разрешение не понижается.
+
+    auto: максимальный шаг из RESOLUTION_STEPS с est(r) <= avail*0.9 и
+    r <= max_resolution. avail неизвестна -> фолбэк WORKER_MC_RESOLUTION
+    (config["mc_resolution"]).
+
+    avail_override: явная доступная память (GiB) или None («неизвестна»)
+    — для тестов; по умолчанию (_MEASURE_AVAIL) память измеряется через
+    memory_info.available_memory_gb().
+    """
+    forced = int(config.get("force_resolution") or 0)
+    if forced > 0:
+        log_warn("WORKER_FORCE_RESOLUTION=%s: разрешение зафиксировано, "
+                 "quality и гард памяти игнорируются" % forced)
+        return forced
+    if quality is None:
+        quality = ""
+    if not isinstance(quality, str):
+        quality = str(quality)
+    quality = quality.strip().lower()
+    max_resolution = config.get("max_resolution", MIN_RESOLUTION)
+    if quality not in QUALITY_TO_RESOLUTION and quality != "auto":
+        if quality:
+            log_warn("неизвестное качество %r — обрабатываю как auto" % quality)
+        quality = "auto"  # поле отсутствует (старый backend) — тихо auto
+
+    if quality in QUALITY_TO_RESOLUTION:
+        resolution = _clip_resolution(QUALITY_TO_RESOLUTION[quality],
+                                      max_resolution)
+        avail = _resolve_avail(avail_override)
+        if avail is not None:
+            budget = avail * MEMORY_BUDGET_FACTOR
+            if estimate_ram_gb(resolution) > budget:
+                log_warn("качество %s: оценка %.1f GiB > бюджета %.1f GiB, "
+                         "но фиксированный пресет выполняется как выбрано "
+                         "(гард памяти действует только для auto)"
+                         % (quality, estimate_ram_gb(resolution), budget))
+        return resolution
+
+    # auto (или поле отсутствует / неизвестное значение)
+    avail = _resolve_avail(avail_override)
+    if avail is None:
+        fallback = _clip_resolution(config.get("mc_resolution", 256),
+                                    max_resolution)
+        log_warn("качество auto: доступная память неизвестна, фолбэк на "
+                 "WORKER_MC_RESOLUTION=%s (разрешение %s)"
+                 % (config.get("mc_resolution", 256), fallback))
+        return fallback
+    budget = avail * MEMORY_BUDGET_FACTOR
+    resolution = _largest_fitting(max_resolution, budget)
+    if estimate_ram_gb(resolution) > budget:
+        log_warn("качество auto: даже %s не влезает в память "
+                 "(оценка %.1f GiB > бюджета %.1f GiB), оставляю %s"
+                 % (MIN_RESOLUTION, estimate_ram_gb(MIN_RESOLUTION),
+                    budget, MIN_RESOLUTION))
+    log_info("качество auto: доступно %.1f GiB, выбран r=%s (оценка %.1f GiB)"
+             % (avail, resolution, estimate_ram_gb(resolution)))
+    return resolution
 
 
 def log(level, message):
@@ -117,6 +257,8 @@ def env_config(environ=None):
         "mock_fallback": _flag(env.get("WORKER_MOCK_FALLBACK", DEFAULTS["WORKER_MOCK_FALLBACK"])),
         "max_mem_gb": _float_or_none(env.get("WORKER_MAX_MEM_GB")),
         "mc_resolution": _integer(env.get("WORKER_MC_RESOLUTION"), int(DEFAULTS["WORKER_MC_RESOLUTION"])),
+        "max_resolution": _integer(env.get("WORKER_MAX_RESOLUTION"), int(DEFAULTS["WORKER_MAX_RESOLUTION"])),
+        "force_resolution": _integer(env.get("WORKER_FORCE_RESOLUTION"), 0),
         "device": env.get("WORKER_DEVICE", DEFAULTS["WORKER_DEVICE"]),
     }
 
@@ -405,7 +547,7 @@ class Worker:
                        "не установлены, а WORKER_MOCK_FALLBACK=0")
             log_warn(message)
 
-            def unavailable(_image_bytes):
+            def unavailable(_image_bytes, **_kwargs):
                 raise triposr_model.TripoSrError(message)
             return False, unavailable
         generator = triposr_model.create_triposr_generator(
@@ -426,23 +568,29 @@ class Worker:
         log_info(
             "конфигурация: api=%s keycloak=%s client_id=%s client_secret=%s "
             "poll=%ss heartbeat=%ss lease=%ss weights_dir=%s download_weights=%s "
-            "mc_resolution=%s max_mem_gb=%s device=%s" % (
+            "mc_resolution=%s max_resolution=%s force_resolution=%s "
+            "max_mem_gb=%s device=%s" % (
                 config["api_url"], config["keycloak_url"], config["client_id"],
                 secret_info, config["poll_seconds"], config["heartbeat_seconds"],
                 config["lease_seconds"], config["weights_dir"],
                 config["download_weights"], config["mc_resolution"],
+                config["max_resolution"], config["force_resolution"] or "—",
                 config["max_mem_gb"], config["device"],
             )
         )
         if not secret:
             log_warn("WORKER_CLIENT_SECRET не задан — токен Keycloak не получить")
 
-    def _generate(self, image_bytes):
-        """Возвращает (glb_bytes, is_mock)."""
+    def _generate(self, image_bytes, mc_resolution=None):
+        """Возвращает (glb_bytes, is_mock).
+
+        mc_resolution — переопределение разрешения marching cubes
+        (quality из claim); mock-режим его игнорирует.
+        """
         if self.mock_mode:
             return self.generator(), True
         try:
-            return self.generator(image_bytes), False
+            return self.generator(image_bytes, mc_resolution=mc_resolution), False
         except triposr_model.WeightsMissingError as error:
             if self.config["mock_fallback"]:
                 log_warn("веса TripoSR недоступны: %s; переключаюсь на mock" % error)
@@ -550,9 +698,14 @@ class Worker:
             log_info("job %s: фото %s/%s выбрано, резкость scores=%s" % (
                 job_id, selected_ordinal, len(photos),
                 "[%s]" % ", ".join("%.3f" % score for score in scores)))
+            quality = job.get("quality") or "auto"
+            resolution = resolve_resolution(quality, config)
+            log_info("job %s: качество %s -> разрешение %s"
+                     % (job_id, quality, resolution))
             log_info("job %s: генерация GLB по фото %s" % (job_id, selected_ordinal))
             started = time.time()
-            glb_bytes, is_mock = self._generate(image_bytes)
+            glb_bytes, is_mock = self._generate(image_bytes,
+                                                mc_resolution=resolution)
             log_info("job %s: GLB готов, %d байт, mock=%s, %.1fs" % (
                 job_id, len(glb_bytes), is_mock, time.time() - started))
             if self.stop_event.is_set():

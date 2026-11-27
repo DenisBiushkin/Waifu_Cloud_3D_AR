@@ -66,7 +66,8 @@ public class FigureService {
 	 * the figure + photo + job records in one transaction: a storage failure creates
 	 * nothing in the database, a database failure removes every stored object.
 	 */
-	public FigureUploadDto upload(UUID userId, List<MultipartFile> files) {
+	public FigureUploadDto upload(UUID userId, List<MultipartFile> files, String quality) {
+		Quality resolved = parseQuality(quality);
 		if (files == null || files.isEmpty()) throw new BadRequestException("Передайте хотя бы одно фото");
 		if (files.size() > figureProperties.maxPhotos())
 			throw new BadRequestException("Нельзя загрузить больше " + figureProperties.maxPhotos() + " фото");
@@ -98,15 +99,15 @@ public class FigureService {
 				for (PhotoRecord record : records)
 					photos.save(photoMapper.toEntity(new FigurePhotoDomain(UUID.randomUUID(), figureId,
 						record.key(), record.ordinal(), false, now)));
-				jobs.save(jobMapper.toEntity(new GenerationJobDomain(jobId, figureId, JobStatus.QUEUED, 0,
-					jobProperties.maxAttempts(), null, null, null, null, now, now)));
+				jobs.save(jobMapper.toEntity(new GenerationJobDomain(jobId, figureId, JobStatus.QUEUED, resolved,
+					0, jobProperties.maxAttempts(), null, null, null, null, now, now)));
 			});
 		} catch (RuntimeException failure) {
 			// Never leave orphan objects behind when the records were not created.
 			deleteObjects(records);
 			throw failure;
 		}
-		return new FigureUploadDto(figureId, jobId, JobStatus.QUEUED.name(), records.size());
+		return new FigureUploadDto(figureId, jobId, JobStatus.QUEUED.name(), records.size(), resolved.stored());
 	}
 
 	public List<FigureDto> list(UUID userId) {
@@ -124,6 +125,7 @@ public class FigureService {
 			ShareLinkEntity share = shareByFigure.get(figure.getId());
 			List<FigurePhotoEntity> figurePhotos = photosByFigure.getOrDefault(figure.getId(), List.of());
 			return new FigureDto(figure.getId(), job == null ? JobStatus.QUEUED.name() : job.getStatus().name(),
+				job == null ? Quality.AUTO.stored() : job.getQuality(),
 				figure.getModelKey() != null, figure.isMock(),
 				share == null ? null : share.getToken(),
 				share == null ? null : backend.url() + "/f/" + share.getToken(),
@@ -142,6 +144,16 @@ public class FigureService {
 	private static Integer selectedOrdinal(List<FigurePhotoEntity> figurePhotos) {
 		return figurePhotos.stream().filter(FigurePhotoEntity::isSelected)
 			.map(FigurePhotoEntity::getOrdinal).findFirst().orElse(null);
+	}
+
+	/** Case-insensitive quality preset; null/blank means auto; unknown values are a 400 listing the allowed set. */
+	private static Quality parseQuality(String quality) {
+		try {
+			return Quality.from(quality);
+		} catch (IllegalArgumentException failure) {
+			throw new BadRequestException("quality: неизвестное значение '" + quality
+				+ "'; допустимые — " + Quality.allowedList());
+		}
 	}
 
 	private void deleteObjects(List<PhotoRecord> records) {

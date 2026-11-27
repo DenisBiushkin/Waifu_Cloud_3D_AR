@@ -95,11 +95,17 @@ async function responseErrorText(response) {
 
 // Multipart POST с полем `files` (несколько частей, до 8 фото) и Bearer-токеном;
 // Content-Type выставляет браузер. При 400/413 ошибка — текстом из тела ответа.
-async function uploadMultipartMulti(path, files) {
+// Третий необязательный параметр fields — дополнительные form-поля (например, quality).
+async function uploadMultipartMulti(path, files, fields = {}) {
   if (!Array.isArray(files) || files.length === 0) throw new Error('Фотографии не выбраны.');
   if (files.length > 8) throw new Error('Можно загрузить не больше 8 фотографий.');
   const form = new FormData();
   for (const file of files) form.append('files', file, file.name);
+  if (fields && typeof fields === 'object') {
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined && value !== null && value !== '') form.append(key, String(value));
+    }
+  }
   const response = await request(path, { method: 'POST', body: form });
   if (!response.ok) {
     const text = await responseErrorText(response);
