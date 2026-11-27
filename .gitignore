@@ -35,3 +35,21 @@ out/
 
 ### VS Code ###
 .vscode/
+
+### Local secrets ###
+.env
+.env.*
+!.env.example
+
+### macOS and runtime output ###
+.DS_Store
+*.log
+
+### Python asset tools and future worker ###
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
