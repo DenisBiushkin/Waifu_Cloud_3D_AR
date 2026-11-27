@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7fc">
+  <meta name="description" content="Преврати фотографию любимой фигурки в 3D-модель и посмотри на неё в дополненной реальности.">
+  <title>Waifu Cloud — твоя фигурка, новое измерение</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/site.css">
+  <script defer src="js/site.js"></script>
+</head>
+<body>
+<svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a5 5 0 1 1 .8-9.94A6.5 6.5 0 0 1 20 10.5a3.75 3.75 0 0 1-.75 7.5Z"/><path d="m9 12 3-2 3 2v4l-3 2-3-2Zm0 0 3 2 3-2m-3 2v4"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8Zm-9 5 9 5 9-5m-9 5v8M7.5 5.5l9 5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8" cy="8" r="1.5"/><path d="m3 16 5-5 4 4 3-3 6 6"/></symbol>
+  <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3ZM20 2v4m-2-2h4M3 18v4m-2-2h4"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M8 3H4a1 1 0 0 0-1 1v4m13-5h4a1 1 0 0 1 1 1v4M3 16v4a1 1 0 0 0 1 1h4m13-5v4a1 1 0 0 1-1 1h-4M7 12l5-3 5 3-5 3Zm0 0v5l5 3 5-3v-5m-5 3v5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M20 8A9 9 0 1 0 21 14M20 3v5h-5"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m8 0h5v-5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 14 4-4m-6 6-1 1a4 4 0 0 1-6-6l5-5a4 4 0 0 1 6 0m0 12a4 4 0 0 0 6 0l5-5a4 4 0 0 0-6-6l-1 1" transform="translate(1 0) scale(.9)"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+</svg>
+<a class="skip-link" href="#studio">Перейти к загрузке</a>
+<header class="header shell">
+  <a class="brand" href="#" aria-label="Waifu Cloud — главная"><span class="brand-mark"><svg><use href="#i-cloud"/></svg></span><span>waifu<span class="brand-light">cloud</span><span class="brand-dot">.</span></span></a>
+  <nav aria-label="Главная навигация"><a class="active" href="#studio">Студия</a><a href="#how-it-works">Как это работает</a></nav>
+  <button class="button button-small button-white" id="account-button"><span class="avatar">W</span> Войти</button>
+</header>
+<main class="shell">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <div class="pill"><span class="tiny-spark">✦</span> Немного магии. Новое измерение.</div>
+      <h1 id="hero-title">Любимая фигурка.<br><span>Теперь в твоём мире.</span></h1>
+      <p class="hero-description">Одна фотография — и твоя коллекция оживает.<br class="desktop-break"> Создай 3D-модель, поделись с друзьями<br class="desktop-break"> и найди ей место в дополненной реальности.</p>
+      <div class="hero-actions"><a class="button button-primary" href="#studio"><svg><use href="#i-sparkles"/></svg>Создать фигурку</a><button class="button button-quiet" id="hero-demo"><span class="play-icon">▷</span> Посмотреть пример</button></div>
+      <div class="hero-note"><span class="mini-avatar">✧</span> Из одного снимка. Без 3D-редактора.</div>
+    </div>
+    <div class="hero-art" aria-label="Демонстрационная фигурка Луна">
+      <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+      <span class="decor-star star-one">✧</span><span class="decor-star star-two">✦</span><span class="decor-star star-three">✧</span>
+      <span class="floating-label label-top"><svg><use href="#i-cube"/></svg> Маленькая фигурка.<br><strong>Большое волшебство.</strong></span>
+      <img class="hero-figure" src="assets/luna.webp" alt="Луна — фигурка с лавандовыми волосами, кошачьими ушками и белым платьем" width="700" height="700" fetchpriority="high">
+      <span class="floating-label label-bottom"><span class="mint-icon"><svg><use href="#i-check"/></svg></span><span>Знакомься, Луна<span class="label-caption">Демонстрационная 3D-модель</span></span></span>
+    </div>
+  </section>
+
+  <section class="studio-section" id="studio" aria-labelledby="studio-title">
+    <div class="section-heading"><div><p class="eyebrow">ТВОЯ МАЛЕНЬКАЯ 3D-СТУДИЯ</p><h2 id="studio-title">Давай создадим что-то особенное</h2></div><span class="stage-label"><span></span> Предпросмотр интерфейса</span></div>
+    <div class="studio-grid">
+      <section class="card upload-card" aria-labelledby="upload-title">
+        <div class="card-heading"><span class="section-icon"><svg><use href="#i-image"/></svg></span><div><h3 id="upload-title">Всё начинается с фотографии</h3><p>Один снимок любимой фигурки</p></div></div>
+        <input class="visually-hidden" type="file" id="photo-input" accept="image/jpeg,image/png" aria-label="Выберите фотографию в формате JPEG или PNG">
+        <button class="drop-zone" id="drop-zone" type="button" aria-describedby="upload-rules">
+          <span class="upload-icon"><svg><use href="#i-upload"/></svg></span><strong>Перетащи фотографию сюда</strong><span>или <span class="purple-text">выбери файл</span> на устройстве</span><small id="upload-rules">JPG или PNG · до 10 МБ</small>
+        </button>
+        <div class="photo-preview" id="photo-preview" hidden><img id="selected-photo" alt="Выбранная фотография"><div class="photo-meta"><span><strong id="photo-name"></strong><small id="photo-size"></small></span><button class="icon-button" id="remove-photo" aria-label="Удалить выбранную фотографию"><svg><use href="#i-close"/></svg></button></div></div>
+        <p class="inline-error" id="upload-error" role="alert" hidden></p>
+        <div class="photo-tip"><span>✧</span><p>Фигурка целиком, хороший свет и простой фон.<br>Так магия сработает лучше.</p></div>
+        <button class="button button-primary generate-button" id="generate-button" disabled><svg><use href="#i-sparkles"/></svg><span>Создать 3D-фигурку</span></button>
+        <p class="local-note"><svg><use href="#i-lock"/></svg> Пока фото остаётся только в твоём браузере</p>
+        <div class="processing-note" id="processing-note" role="status" hidden><svg><use href="#i-info"/></svg><span>Фото готово. Генерация появится после подключения сервера. А пока можно рассмотреть Луну в окне справа.</span></div>
+      </section>
+
+      <section class="card result-card" aria-labelledby="result-title">
+        <div class="result-heading"><div class="card-heading"><span class="section-icon"><svg><use href="#i-cube"/></svg></span><div><h3 id="result-title">Твоя фигурка в новом измерении</h3><p id="result-subtitle">Место для маленького чуда</p></div></div><span class="demo-badge">ДЕМО</span></div>
+        <div class="model-stage" id="model-stage">
+          <div class="stage-grid"></div><span class="model-label">ЛУНА / LUNA</span><span class="stage-spark">✧</span>
+          <model-viewer id="figure-viewer" src="assets/luna.glb" poster="assets/luna.webp" alt="Интерактивная 3D-фигурка Луна" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
+          <div class="viewer-tools"><button class="icon-button" id="rotate-button" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="expand-button" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
+          <span class="stage-instruction" id="viewer-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
+        </div>
+        <div class="result-footer"><div class="model-info"><strong>Луна <span>✦</span></strong><span>Демонстрационный персонаж</span></div><button class="button button-white" id="share-button"><svg><use href="#i-link"/></svg>Поделиться</button></div>
+        <p class="result-disclaimer">Это готовый пример, а не результат обработки твоей фотографии.</p>
+      </section>
+    </div>
+  </section>
+
+  <section class="how-section" id="how-it-works" aria-labelledby="how-title"><div class="how-intro"><p class="eyebrow">ОТ СНИМКА ДО ВОЛШЕБСТВА</p><h2 id="how-title">Всего три простых шага</h2><p>Никаких сложных инструментов.<br>Только ты и твоя коллекция.</p></div><div class="how-step"><span class="how-icon lavender"><svg><use href="#i-image"/></svg></span><h3>Загрузи фотографию</h3><p>Выбери чёткий снимок фигурки.<br>Одного ракурса достаточно.</p></div><div class="how-step"><span class="how-icon peach"><svg><use href="#i-sparkles"/></svg></span><h3>Дождись превращения</h3><p>Сервис построит 3D-модель.<br>Ты увидишь статус обработки.</p></div><div class="how-step"><span class="how-icon mint"><svg><use href="#i-scan"/></svg></span><h3>Перенеси её в свой мир</h3><p>Поделись QR-кодом или открой<br>фигурку в AR на Android.</p></div></section>
+  <aside class="closing-note"><span>✦</span><p>Немного ближе к любимым персонажам.</p><span>✧</span></aside>
+</main>
+<footer class="footer shell"><a class="brand footer-brand" href="#">waifu<span class="brand-light">cloud</span><span class="brand-dot">.</span></a><span>Сделано для тех, кто любит свою коллекцию.</span><span>Фото · 3D · AR</span></footer>
+<dialog id="info-dialog" aria-labelledby="dialog-title"><button class="icon-button dialog-close" id="dialog-close" aria-label="Закрыть окно"><svg><use href="#i-close"/></svg></button><span class="dialog-icon"><svg><use href="#i-sparkles"/></svg></span><h2 id="dialog-title"></h2><p id="dialog-message"></p><button class="button button-primary" id="dialog-ok">Понятно</button></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>
