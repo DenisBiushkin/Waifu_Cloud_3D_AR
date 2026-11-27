@@ -46,6 +46,16 @@ docker compose up --build -d
 docker compose ps
 ```
 
+На macOS генератор TripoSR запускается отдельно: `worker/run_macos.sh`
+(первичная установка — `worker/setup_macos.sh`). Держите этот процесс запущенным
+при генерации; скрипт останавливает Docker worker перед стартом.
+Обычный Compose поднимает инфраструктуру без генератора.
+
+Для Docker worker используйте `docker compose --profile worker up --build -d`.
+По умолчанию он работает в mock-режиме. Реальный TripoSR в Docker требует
+настроек из `worker/README.md` и целевой x86_64-машины с достаточной RAM.
+После изменения Python-кода или Dockerfile пересобирайте worker с `--build`.
+
 Адрес по умолчанию — <http://localhost:8080>, Swagger —
 <http://localhost:8080/swagger-ui/index.html>. Текущий локальный `.env` использует
 порт **18082**, поскольку 8080 занят запущенным владельцем приложением:

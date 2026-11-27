@@ -145,6 +145,8 @@ services:
         condition: service_completed_successfully
 
   worker:
+    # Native TripoSR runs on macOS. Enable this profile only for a Docker worker.
+    profiles: ["worker"]
     mem_limit: ${WORKER_MEM_LIMIT:-256m}
     memswap_limit: ${WORKER_MEM_LIMIT:-256m}
     cpus: ${WORKER_CPUS:-0.5}
