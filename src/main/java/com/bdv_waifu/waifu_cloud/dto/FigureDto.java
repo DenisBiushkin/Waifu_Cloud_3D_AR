@@ -8,6 +8,8 @@ import java.util.UUID;
 public record FigureDto(
 	@Schema(description = "Идентификатор фигурки") UUID figureId,
 	@Schema(description = "Статус задания: QUEUED, RUNNING, DONE или FAILED") String status,
+	@Schema(description = "Выбранное качество реконструкции задания", allowableValues = {"auto", "fast", "standard", "high", "max"})
+	String quality,
 	@Schema(description = "Готова ли 3D-модель") boolean hasModel,
 	@Schema(description = "Сгенерирована ли модель в mock-режиме") boolean mock,
 	@Schema(description = "Токен публичной ссылки, если она создана") String shareToken,

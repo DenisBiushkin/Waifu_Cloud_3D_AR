@@ -207,6 +207,7 @@ class JobServiceTests {
 		var claimed = service.claim();
 		assertEquals(JOB_ID, claimed.jobId());
 		assertEquals(FIGURE_ID, claimed.figureId());
+		assertEquals("auto", claimed.quality());
 		assertEquals(1, claimed.attempt());
 		assertEquals(60, claimed.leaseSeconds());
 		assertNotNull(claimed.leaseToken());
@@ -262,8 +263,19 @@ class JobServiceTests {
 		photoOne.setSelected(true);
 		when(jobs.findById(JOB_ID)).thenReturn(Optional.of(runningJob));
 		var status = service.status(OWNER, JOB_ID);
+		assertEquals("auto", status.quality());
 		assertEquals(2, status.photoCount());
 		assertEquals(1, status.selectedOrdinal());
+	}
+
+	@Test
+	void claimAndStatusForwardStoredQuality() {
+		runningJob.setQuality("high");
+		when(jobs.claim(any(UUID.class), any(Instant.class))).thenReturn(1);
+		when(jobs.findByLeaseToken(any(UUID.class))).thenReturn(Optional.of(runningJob));
+		assertEquals("high", service.claim().quality());
+		when(jobs.findById(JOB_ID)).thenReturn(Optional.of(runningJob));
+		assertEquals("high", service.status(OWNER, JOB_ID).quality());
 	}
 
 	@Test

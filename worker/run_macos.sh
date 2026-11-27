@@ -37,6 +37,8 @@ export WEIGHTS_DIR="${WEIGHTS_DIR:-$DIR/weights}"
 export WORKER_DOWNLOAD_WEIGHTS="${WORKER_DOWNLOAD_WEIGHTS:-1}"
 export WORKER_MOCK_FALLBACK="${WORKER_MOCK_FALLBACK:-0}"
 export WORKER_MC_RESOLUTION="${WORKER_MC_RESOLUTION:-256}"
+export WORKER_MAX_RESOLUTION="${WORKER_MAX_RESOLUTION:-512}"
+export WORKER_FORCE_RESOLUTION="${WORKER_FORCE_RESOLUTION:-}"
 # MPS: неподдерживаемые операторы (например upsample_bicubic2d) выполняются
 # на CPU пооператорно, без полного переноса модели на CPU.
 export PYTORCH_ENABLE_MPS_FALLBACK="${PYTORCH_ENABLE_MPS_FALLBACK:-1}"

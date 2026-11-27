@@ -69,6 +69,7 @@ class ShareWebTests {
 			.andExpect(jsonPath("$.figureId").isNotEmpty())
 			.andExpect(jsonPath("$.jobId").isNotEmpty())
 			.andExpect(jsonPath("$.status").value("QUEUED"))
+			.andExpect(jsonPath("$.quality").value("auto"))
 			.andExpect(jsonPath("$.photoCount").value(1))
 			.andReturn();
 		String figureId = com.jayway.jsonpath.JsonPath.parse(created.getResponse().getContentAsString()).read("$.figureId");
@@ -78,6 +79,7 @@ class ShareWebTests {
 			.andExpect(jsonPath("$", hasSize(1)))
 			.andExpect(jsonPath("$[0].figureId").value(figureId))
 			.andExpect(jsonPath("$[0].status").value("QUEUED"))
+			.andExpect(jsonPath("$[0].quality").value("auto"))
 			.andExpect(jsonPath("$[0].hasModel").value(false))
 			.andExpect(jsonPath("$[0].mock").value(false))
 			.andExpect(jsonPath("$[0].shareToken").value(nullValue()))
@@ -119,6 +121,58 @@ class ShareWebTests {
 				.header("Authorization", "Bearer " + TestJwtKeys.userToken()))
 			.andExpect(status().isBadRequest())
 			.andExpect(jsonPath("$.message").value(containsString("фото 2")));
+	}
+
+	@Test
+	void uploadRejectsUnknownQualityAndNormalizesCaseInsensitively() throws Exception {
+		mvc.perform(multipart("/api/figures")
+				.file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", FigureServiceTests.jpeg()))
+				.param("quality", "ultra")
+				.header("Authorization", "Bearer " + TestJwtKeys.userToken()))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.message").value(containsString("auto, fast, standard, high, max")));
+
+		var uploaded = mvc.perform(multipart("/api/figures")
+				.file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", FigureServiceTests.jpeg()))
+				.param("quality", "MAX")
+				.header("Authorization", "Bearer " + TestJwtKeys.userToken()))
+			.andExpect(status().isAccepted())
+			.andExpect(jsonPath("$.quality").value("max"))
+			.andReturn();
+		String jobId = com.jayway.jsonpath.JsonPath.parse(uploaded.getResponse().getContentAsString()).read("$.jobId");
+		mvc.perform(get("/api/jobs/" + jobId).header("Authorization", "Bearer " + TestJwtKeys.userToken()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.quality").value("max"));
+	}
+
+	@Test
+	void qualityFlowsFromUploadToStatusListAndClaim() throws Exception {
+		byte[] photo = FigureServiceTests.jpeg();
+		var uploaded = mvc.perform(multipart("/api/figures")
+				.file(new MockMultipartFile("file", "photo.jpg", "image/jpeg", photo))
+				.param("quality", "high")
+				.header("Authorization", "Bearer " + TestJwtKeys.userToken()))
+			.andExpect(status().isAccepted())
+			.andExpect(jsonPath("$.status").value("QUEUED"))
+			.andExpect(jsonPath("$.quality").value("high"))
+			.andReturn();
+		String figureId = com.jayway.jsonpath.JsonPath.parse(uploaded.getResponse().getContentAsString()).read("$.figureId");
+		String jobId = com.jayway.jsonpath.JsonPath.parse(uploaded.getResponse().getContentAsString()).read("$.jobId");
+
+		mvc.perform(get("/api/jobs/" + jobId).header("Authorization", "Bearer " + TestJwtKeys.userToken()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.quality").value("high"));
+
+		mvc.perform(get("/api/figures").header("Authorization", "Bearer " + TestJwtKeys.userToken()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$[0].figureId").value(figureId))
+			.andExpect(jsonPath("$[0].quality").value("high"));
+
+		mvc.perform(post("/internal/jobs/claim")
+				.header("Authorization", "Bearer " + TestJwtKeys.workerToken()))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.figureId").value(figureId))
+			.andExpect(jsonPath("$.quality").value("high"));
 	}
 
 	@Test

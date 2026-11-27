@@ -7,6 +7,8 @@ import java.util.UUID;
 public record JobStatusDto(
 	@Schema(description = "Идентификатор задания") UUID jobId,
 	@Schema(description = "QUEUED, RUNNING, DONE или FAILED") String status,
+	@Schema(description = "Выбранное качество реконструкции", allowableValues = {"auto", "fast", "standard", "high", "max"})
+	String quality,
 	@Schema(description = "Номер текущей попытки") int attempt,
 	@Schema(description = "Текст ошибки, если задание завершилось неудачей") String errorMessage,
 	@Schema(description = "Было ли задание обработано в mock-режиме") boolean mock,

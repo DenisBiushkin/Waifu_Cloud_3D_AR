@@ -8,6 +8,8 @@ import java.util.UUID;
 public record ClaimJobDto(
 	@Schema(description = "Идентификатор задания") UUID jobId,
 	@Schema(description = "Идентификатор фигурки") UUID figureId,
+	@Schema(description = "Выбранное качество реконструкции", allowableValues = {"auto", "fast", "standard", "high", "max"})
+	String quality,
 	@Schema(description = "Номер попытки после захвата") int attempt,
 	@Schema(description = "Токен аренды; требуется во всех последующих вызовах") UUID leaseToken,
 	@Schema(description = "Срок аренды в секундах") long leaseSeconds,

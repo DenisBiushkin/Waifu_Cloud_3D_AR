@@ -20,9 +20,12 @@ spring:
     schemas: waifu_cloud
   servlet:
     multipart:
-      max-file-size: 10MB
-      # 8 photos x 10 MiB plus multipart overhead.
-      max-request-size: 84MB
+      # Servlet limit covers both photo upload and the worker's model.glb on
+      # complete (quality max -> ~25 MiB, headroom up to 64 MiB). Per-photo
+      # 10 MiB is enforced in FigureService, not by this global limit.
+      max-file-size: 64MB
+      # 8 photos x 10 MiB plus multipart overhead (also covers model.glb).
+      max-request-size: 96MB
   security:
     oauth2:
       resourceserver:
@@ -43,6 +46,8 @@ app:
     max-upload-bytes: 10485760
     # Maximum number of photos accepted per figure upload.
     max-photos: 8
+    # Quality preset of the upload (auto/fast/standard/high/max) is validated in code
+    # (domain Quality) and stored in generation_jobs.quality; no configuration here.
   jobs:
     # Queue lease length and retry policy for generation jobs.
     lease-seconds: 60
