@@ -27,12 +27,12 @@ MinIO, последовательный Python/TripoSR worker, Docker Compose. A
 
 Стартовый проект сохранён в `main`: `aa3ed28` —
 `MAIN: исправить запуск Spring MVC и PostgreSQL`. Затем создана `develop`.
-Фича **feature/keycloak-storage** завершена и влита:
-коммит `1b6bdcb` `FEATURE/KEYCLOAK-STORAGE: подключить Keycloak и MinIO`,
-merge-коммит в `develop` — `9ade90d` `DEVELOP: подключить Keycloak и MinIO`.
-Текущая ветка: `develop`. Remote origin —
-`git@github.com:DenisBiushkin/Waifu_Cloud_3D_AR.git`. `develop` запушен в origin
-(`134f7a3`); `main` на GitHub прежний — пушить его только после рабочей версии
+Фича **feature/keycloak-storage** влита (коммит `1b6bdcb`, merge `9ade90d`),
+фича **feature/upload-queue** влита (коммит `b8efa52`, merge `6768e46`):
+загрузка фото, очередь заданий, worker TripoSR/mock, share-ссылки и QR.
+Текущая ветка: `develop`; `develop` запушен в origin
+`git@github.com:DenisBiushkin/Waifu_Cloud_3D_AR.git` (свежий `6768e46`).
+`main` на GitHub прежний — пушить его только после рабочей версии
 и с разрешения владельца.
 
 Дальнейшие задачи — `feature/*` от `develop`. Слияния в `develop` только
@@ -173,6 +173,17 @@ DDL приложения — Flyway, Hibernate только validate. Сущес
     `/private/tmp/waifu-build-cache-before-cleanup.json`: удалены только два
     Go-маунта (`/root/.cache/go-build` ≈1,12 GiB и `/go/pkg/mod` ≈1,31 GiB),
     остальные 63 записи кэша целы. Глобального prune не было.
+11. `./gradlew test` после фичи upload-queue — 55 тестов, 0 failures
+    (загрузка/валидация, очередь claim/heartbeat/requeue на H2, fencing,
+    share/QR с обратным декодированием, сквозной ShareWebTests, JWT-защита
+    /internal/**, публичность /f/**).
+12. `python3 tools/smoke_pipeline.py` — PASS дважды на реальном стеке:
+    с mock-воркером в Docker (GLB 46 КБ, mock=true) и с реальным TripoSR
+    нативно на Mac (GLB 6 691 396 байт, mock=false, ≈32,5 с/фигурку, см.
+    «Реальный TripoSR на этом Mac»). Проверены загрузка → QUEUED → RUNNING →
+    DONE → share → model.glb/QR/страница, список фигур и модель владельца,
+    рендер главной и гостевой страниц (shareToken null/токен), 404 на неверный
+    токен.
 
 Тестовый Python HTTP-клиент отдельно разрешает Secure cookies по HTTP **только
 для loopback**, как браузер для localhost. Это не изменение защиты Keycloak.
@@ -187,31 +198,56 @@ DDL приложения — Flyway, Hibernate только validate. Сущес
 в репозиторий не копировались. Для обзора была создана только контактная картинка
 в /private/tmp. Есть фигурки целиком и крупные планы/ракурсы, сложный фон.
 
-Существующая «Луна» — процедурная демонстрационная модель, не результат TripoSR.
-Выбор/валидация фото пока только в браузере; серверная загрузка, очередь, worker,
-QR/share и HTTPS share-профиль **не реализованы**. Не выдавать макет за эти функции.
+Существующая «Луна» — процедурная демонстрационная модель, не результат TripoSR
+(на сайте помечена дисклеймером). Загрузка, очередь, worker, share/QR реализованы
+и проверены сквозным smoke (см. «Доказательства проверок», пп. 11–12).
 
-Следующие этапы: очередь PostgreSQL с атомарным lease/heartbeat/fencing и попытками,
-загрузка JPEG/PNG в приватный S3 с проверкой содержимого, отдельная роль/клиент
-воркера, последовательный Python/TripoSR, публикация GLB и QR, профиль share.
-Технический CPU-замер нужен на целевом Ryzen 32 ГБ из ТЗ. Mac не заменяет этот замер.
+## Реальный TripoSR на этом Mac (M2, нативно)
+
+По просьбе владельца TripoSR прогнан на MacBook Air M2 (16 ГБ) нативно, не в
+Docker: `worker/setup_macos.sh` создаёт `~/waifu-worker-macos` (venv с torch
+2.2.2 arm64, исходники TripoSR коммита `107cefdc`, веса `stabilityai/TripoSR`
+1,68 ГБ; ~4 GiB всего, удаление — `rm -rf ~/waifu-worker-macos`).
+Скрипт патчит `tsr/models/isosurface.py`: torchmcubes на macOS не собирается,
+вместо него skimage-фолбэк (`scikit-image` в `requirements-macos.txt`).
+`worker/run_macos.sh` запускает воркер против локального стека
+(127.0.0.1:18082/8180), читает `WORKER_CLIENT_SECRET` из `.env`,
+`WORKER_MOCK=0`, `WORKER_DEVICE=auto` (MPS → CPU-фолбэк;
+`PYTORCH_ENABLE_MPS_FALLBACK=1` для пооператорного фолбэка).
+
+Замер (фото Unknown.jpeg): загрузка модели 5,7 с; инференс 8,4 с (MPS упал на
+`aten::upsample_bicubic2d.out` → авто-повтор на CPU); marching cubes 256 —
+18,3 с; итого ≈32,5 с на фигурку. GLB: 167 285 вершин, 334 484 грани,
+vertex colors, 6,4 МБ, bounds ≈ [-0.5, 0.5].
+
+ВНИМАНИЕ: нативный воркер держит ~4–5 ГБ RAM; Docker-воркер (mock) при этом
+должен быть остановлен (`docker compose stop worker`), иначе он заберёт
+задания раньше. Официальный CPU-замер — на целевом Ryzen 32 ГБ из ТЗ.
 
 ## Этап завершён и ближайшие действия
 
-Все 5 пунктов предыдущего плана выполнены: образы применены и стек здоров,
-smoke PASS, README дополнен, Go-кэш удалён адресно, фича закоммичена и влита
-в `develop` (см. «Доказательства проверок» и «Git и правила коммитов»).
+Фича `feature/upload-queue` влита в `develop` (коммит `b8efa52`, merge `6768e46`,
+запушен): серверная загрузка JPEG/PNG (magic-байты, 10 MiB, ImageIO) в приватный
+S3, очередь PostgreSQL с атомарным claim/lease/heartbeat/fencing и попытками
+(3), роль/клиент воркера `waifu-worker` (client_credentials), последовательный
+Python-воркер (TripoSR или mock), публикация GLB, share-ссылки, QR (zxing) и
+гостевая страница `/f/{token}`. 55 тестов зелёные, `smoke_pipeline.py` PASS
+в обоих режимах (mock в Docker и реальный TripoSR нативно на Mac).
 
 Далее:
 
 1. `develop` запушен в origin. `main` обновлять на GitHub только после рабочей
    версии и с разрешения владельца.
-2. Следующая фича от `develop` (например `feature/upload-queue`): серверная
-   загрузка JPEG/PNG в приватный S3 с проверкой содержимого, очередь PostgreSQL
-   с атомарным lease/heartbeat/fencing и попытками, отдельная роль/клиент
-   воркера, последовательный Python/TripoSR worker, публикация GLB и QR,
-   share-профиль по HTTPS. Технический CPU-замер — на целевом Ryzen 32 ГБ из ТЗ.
-3. Не запускать TripoSR/веса на этом Mac без пересмотра бюджета (16 GiB RAM).
+2. Проверить сайт в браузере на Mac (владелец: загрузка фото, статус, превью,
+   share/QR; гость: открыть ссылку) — HTTP-путь проверен, визуально нет.
+3. AR на физическом Android: поднять share-профиль
+   (`docker compose --profile share up -d`, публичный URL из логов cloudflared,
+   BACKEND_URL обновить под него + `tools/sync_keycloak.py`), сгенерировать QR
+   и открыть Scene Viewer. Быстрый туннель пересоздаётся при перезапуске.
+4. Целевая машина (Ryzen 7, 32 ГБ): Docker `FULL_TRIPOSR=1` (x86_64),
+   официальный замер времени генерации и памяти при mc 128/256.
+5. При желании — текстуры TripoSR/запекание вместо vertex colors для
+   совместимости Scene Viewer (проверить требования Google).
 
 Внешняя папка контекста:
 `/Users/denisbiushkin/Desktop/Контексты проектов Android/Waifu_backend контекст/`.
