@@ -13,6 +13,7 @@ OrderedDict с recon_vertices/recon_faces/recon_colors). Любой непоня
 torch/PIL/tsr импортируются лениво: модуль можно импортировать и
 компилировать (py_compile) на машине без torch.
 """
+import importlib.util
 import io
 import os
 import time
@@ -94,16 +95,78 @@ def resolve_weights(weights_dir, allow_download):
 
 
 def _load_rgb_image(image_bytes):
-    """JPEG/PNG байты -> PIL.Image в RGB. Нормализацию делает сам TripoSR."""
-    from PIL import Image
+    """JPEG/PNG байты -> PIL.Image с учётом EXIF-ориентации.
+
+    Если у PNG уже есть реальная прозрачность (alpha < 255), сохраняем RGBA,
+    чтобы remove_background в TripoSR не перерезал готовый вырез.
+    """
+    from PIL import Image, ImageOps
     try:
         image = Image.open(io.BytesIO(image_bytes))
         image.load()
+        image = ImageOps.exif_transpose(image)
+        if image.mode in ("RGBA", "LA") or (
+            image.mode == "P" and "transparency" in image.info
+        ):
+            rgba = image.convert("RGBA")
+            if rgba.getextrema()[3][0] < 255:
+                return rgba
         return image.convert("RGB")
     except Exception as error:
         raise TripoSrError(
             "не удалось прочитать изображение: %s: %s" % (type(error).__name__, error)
         ) from error
+
+
+_REMBG_SESSION = None
+
+
+def _background_session():
+    """Лениво создаёт rembg-сессию (u2net скачивается при первом вызове)."""
+    global _REMBG_SESSION
+    if _REMBG_SESSION is None:
+        from rembg import new_session
+        _REMBG_SESSION = new_session("u2net")
+    return _REMBG_SESSION
+
+
+def _prepare_image(image):
+    """Повторяет препроцессинг run.py TripoSR: вырезать фон и вписать кадр.
+
+    Без этого TripoSR получает фон и водяные знаки как часть объекта —
+    на светлом фоне модель выходит «комком». При недоступности rembg
+    (нет весов/сети) честно пишем WARN и работаем по исходному кадру.
+    """
+    from PIL import Image
+    from tsr.utils import remove_background, resize_foreground
+    try:
+        session = _background_session()
+        cutout = remove_background(image, session)
+        cutout = resize_foreground(cutout, 0.85)
+    except Exception as error:
+        log_stage("WARN: препроцессинг фона не удался (%s: %s), "
+                  "использую исходный кадр" % (type(error).__name__, error))
+        return image.convert("RGB")
+    array = np.array(cutout).astype(np.float32) / 255.0
+    # Как в TripoSR run.py: альфа-композит на нейтрально-серый фон.
+    array = array[:, :, :3] * array[:, :, 3:4] + (1 - array[:, :, 3:4]) * 0.5
+    return Image.fromarray((array * 255.0).astype(np.uint8))
+
+
+def _orient_for_viewer(mesh):
+    """Поворачивает меш из Z-up координат TripoSR в Y-up/+Z-forward для glTF/model-viewer."""
+    import trimesh
+    try:
+        from tsr.utils import to_gradio_3d_orientation
+        return to_gradio_3d_orientation(mesh)
+    except ImportError:
+        mesh.apply_transform(
+            trimesh.transformations.rotation_matrix(-np.pi / 2, [1, 0, 0])
+        )
+        mesh.apply_transform(
+            trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0])
+        )
+        return mesh
 
 
 def _normalize_vertex_colors(mesh):
@@ -265,6 +328,10 @@ class TripoSrGenerator:
         if self.model is None:
             self._load_model()
         image = _load_rgb_image(image_bytes)
+        started = time.time()
+        log_stage("TripoSR: подготовка кадра (rembg, foreground 0.85)")
+        image = _prepare_image(image)
+        log_stage("TripoSR: кадр подготовлен за %.1fs" % (time.time() - started))
         self._memory_guard("генерация")
         if self._legacy:
             if (mc_resolution is not None
@@ -308,22 +375,26 @@ class TripoSrGenerator:
         if not meshes:
             raise TripoSrError("TripoSR вернул пустой список мешей")
         log_stage("TripoSR: меш извлечён за %.1fs" % (time.time() - started))
-        return self._export_glb(meshes[0])
+        mesh = _orient_for_viewer(meshes[0])
+        return self._export_glb(mesh)
 
     def _generate_legacy(self, image):
         import torch
         log_stage("TripoSR (старый API): инференс")
         with torch.no_grad():
             outputs = self.model(image, device=self.device)
-        mesh = _mesh_from_legacy_outputs(outputs)
+        mesh = _orient_for_viewer(_mesh_from_legacy_outputs(outputs))
         return self._export_glb(mesh)
 
     def _export_glb(self, mesh):
+        if len(mesh.vertices) == 0 or len(mesh.faces) == 0:
+            raise TripoSrError("TripoSR вернул пустой меш")
         started = time.time()
         log_stage("TripoSR: экспорт GLB (вершин: %d, граней: %d)"
                   % (len(mesh.vertices), len(mesh.faces)))
         _normalize_vertex_colors(mesh)
-        glb = mesh.export(file_type="glb")
+        include_normals = importlib.util.find_spec("scipy") is not None
+        glb = mesh.export(file_type="glb", include_normals=include_normals)
         if isinstance(glb, str):  # на случай записи в файл
             with open(glb, "rb") as handle:
                 glb = handle.read()
