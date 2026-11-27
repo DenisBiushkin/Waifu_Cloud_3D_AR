@@ -7,7 +7,8 @@ target = root / ".env"
 content = target.read_text() if target.exists() else (root / ".env.example").read_text()
 values = dict(line.split("=", 1) for line in content.splitlines() if "=" in line and not line.startswith("#"))
 secret_names = {"COMPOSE_DB_PASSWORD", "KEYCLOAK_DB_PASSWORD", "KEYCLOAK_ADMIN_PASSWORD",
-                "KEYCLOAK_DEMO_PASSWORD", "MINIO_ROOT_PASSWORD", "MINIO_SECRET_KEY"}
+                "KEYCLOAK_DEMO_PASSWORD", "MINIO_ROOT_PASSWORD", "MINIO_SECRET_KEY",
+                "WORKER_CLIENT_SECRET"}
 for line in (root / ".env.example").read_text().splitlines():
     if not line or line.startswith("#") or "=" not in line:
         continue

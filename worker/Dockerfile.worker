@@ -1,0 +1,65 @@
+# syntax=docker/dockerfile:1
+# Dockerfile.worker — сборка Python-воркера генерации GLB.
+# Контекст сборки: каталог worker/ (только файлы воркера, не весь репозиторий).
+#
+#   Mock-сборка (по умолчанию; без torch — быстрая и лёгкая, ставится
+#   requests + trimesh + numpy):
+#     docker build -f worker/Dockerfile.worker -t waifu-worker:mock worker/
+#
+#   Полная сборка (TripoSR CPU; только для целевой машины x86_64/Ryzen,
+#   потому что колесо torch+cpu не существует для arm64):
+#     docker build -f worker/Dockerfile.worker --build-arg FULL_TRIPOSR=1 -t waifu-worker:full worker/
+#
+# Базовый образ python:3.12-slim — официальный multi-arch (amd64/arm64):
+# mock-образ собирается и на Mac (ARM), полный — на x86_64.
+ARG FULL_TRIPOSR=0
+
+FROM python:3.12-slim-bookworm
+
+# ARG после FROM объявляется повторно, иначе значение не видно ниже.
+ARG FULL_TRIPOSR
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    WEIGHTS_DIR=/weights \
+    # Исходники TripoSR закреплённого коммита (в mock-сборке отсутствуют —
+    # путь игнорируется, режим решается по WORKER_MOCK/наличию torch).
+    PYTHONPATH=/opt/triposr-src
+
+WORKDIR /app
+
+# Сначала зависимости — слой кэшируется, код копируется ниже.
+COPY requirements.txt requirements-full.txt ./
+
+# Полный режим: компилятор для torchmcubes и git для установки из репозиториев.
+RUN if [ "$FULL_TRIPOSR" = "1" ]; then \
+        apt-get update \
+        && apt-get install -y --no-install-recommends build-essential git ca-certificates \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+# Полный режим: torch (CPU) + зависимости TripoSR + исходники закреплённого
+# коммита 107cefdc244c39106fa830359024f6a2f1c78871 (pip install git+ невозможен:
+# в репозитории нет setup.py). Mock: только лёгкие зависимости.
+RUN if [ "$FULL_TRIPOSR" = "1" ]; then \
+        pip install -r requirements-full.txt \
+        && git clone https://github.com/VAST-AI-Research/TripoSR.git /opt/triposr-src \
+        && git -C /opt/triposr-src fetch --depth 1 origin 107cefdc244c39106fa830359024f6a2f1c78871 \
+        && git -C /opt/triposr-src checkout --detach 107cefdc244c39106fa830359024f6a2f1c78871; \
+    else \
+        pip install -r requirements.txt; \
+    fi
+
+# Код воркера (контекст сборки — worker/, поэтому COPY без префикса каталога).
+COPY main.py mock_model.py triposr_model.py ./
+
+# Не root. /weights — точка монтирования тома с весами (полный режим);
+# владелец нужен для скачивания весов при WORKER_DOWNLOAD_WEIGHTS=1.
+RUN useradd --create-home --uid 10001 worker \
+    && mkdir -p /weights \
+    && chown -R worker:worker /app /weights
+USER worker
+
+# Одна задача за раз; lease/heartbeat/fencing обеспечивает backend.
+CMD ["python", "main.py"]

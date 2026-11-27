@@ -37,6 +37,14 @@ app:
   backend:
     # Canonical external URL of this backend, also used by Swagger and sharing.
     url: ${BACKEND_URL:http://localhost:8080}
+  figures:
+    # Photo upload limit in bytes (10 MiB); matched by spring.servlet.multipart.max-file-size.
+    max-upload-bytes: 10485760
+  jobs:
+    # Queue lease length and retry policy for generation jobs.
+    lease-seconds: 60
+    max-attempts: 3
+    requeue-delay-ms: 30000
   keycloak:
     issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/waifu}
     jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/waifu/protocol/openid-connect/certs}

@@ -60,6 +60,7 @@ services:
       KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-waifu-web}
       KEYCLOAK_AUDIENCE: ${KEYCLOAK_AUDIENCE:-waifu-api}
       KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD:?Run python3 tools/init_env.py}
+      WORKER_CLIENT_SECRET: ${WORKER_CLIENT_SECRET:?Run python3 tools/init_env.py}
     volumes:
       - ./infra/keycloak/waifu-realm.json:/opt/keycloak/data/import/waifu-realm.json:ro
     ports:
@@ -143,7 +144,49 @@ services:
       minio-init:
         condition: service_completed_successfully
 
+  worker:
+    mem_limit: ${WORKER_MEM_LIMIT:-256m}
+    memswap_limit: ${WORKER_MEM_LIMIT:-256m}
+    cpus: ${WORKER_CPUS:-0.5}
+    build:
+      context: ./worker
+      dockerfile: Dockerfile.worker
+      args:
+        FULL_TRIPOSR: ${WORKER_FULL_TRIPOSR:-0}
+    environment:
+      WORKER_API_URL: http://api:8080
+      KEYCLOAK_URL: http://keycloak:8080
+      WORKER_CLIENT_ID: waifu-worker
+      WORKER_CLIENT_SECRET: ${WORKER_CLIENT_SECRET:?Run python3 tools/init_env.py}
+      WORKER_MOCK: ${WORKER_MOCK:-1}
+      WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-60}
+      WORKER_HEARTBEAT_SECONDS: ${WORKER_HEARTBEAT_SECONDS:-15}
+      WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-2}
+      WEIGHTS_DIR: /weights
+      WORKER_DOWNLOAD_WEIGHTS: ${WORKER_DOWNLOAD_WEIGHTS:-0}
+      WORKER_MOCK_FALLBACK: ${WORKER_MOCK_FALLBACK:-1}
+    volumes:
+      - triposr-weights:/weights
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Опциональный публичный HTTPS-туннель для демонстрации AR по QR.
+  # Запуск: docker compose --profile share up -d; адрес — в логах cloudflared.
+  cloudflared:
+    profiles: ["share"]
+    mem_limit: 96m
+    memswap_limit: 96m
+    cpus: "0.25"
+    image: cloudflare/cloudflared:2025.6.1
+    command: ["tunnel", "--no-autoupdate", "--url", "http://api:8080"]
+    depends_on:
+      api:
+        condition: service_healthy
+
 volumes:
   postgres-data:
   keycloak-data:
   minio-data:
+  triposr-weights:

@@ -17,6 +17,10 @@
       {
         "name": "user",
         "description": "Waifu Cloud user"
+      },
+      {
+        "name": "worker",
+        "description": "Waifu Cloud generation worker"
       }
     ]
   },
@@ -57,6 +61,38 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "waifu-worker",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${WORKER_CLIENT_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "clientAuthenticatorType": "client-secret",
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {},
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles"
+      ],
+      "protocolMappers": [
+        {
+          "name": "waifu-worker-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "${KEYCLOAK_AUDIENCE}",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -76,6 +112,14 @@
           "value": "${KEYCLOAK_DEMO_PASSWORD}",
           "temporary": false
         }
+      ]
+    },
+    {
+      "username": "service-account-waifu-worker",
+      "enabled": true,
+      "serviceAccountClientId": "waifu-worker",
+      "realmRoles": [
+        "worker"
       ]
     }
   ]

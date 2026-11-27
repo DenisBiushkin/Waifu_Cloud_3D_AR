@@ -6,7 +6,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@EnableConfigurationProperties({KeycloakProperties.class, BackendProperties.class, MinioProperties.class})
+@EnableConfigurationProperties({KeycloakProperties.class, BackendProperties.class, MinioProperties.class,
+	FiguresProperties.class, JobsProperties.class})
 public class IntegrationConfig {
 	@Bean
 	MinioClient minioClient(MinioProperties properties) {

@@ -69,6 +69,25 @@ class JwtSecurityTests {
 		mvc.perform(get("/api/me").header("Authorization", "Bearer " + token(KEY, ISSUER, "waifu-api", Instant.now().plusSeconds(300), false)))
 			.andExpect(status().isForbidden());
 	}
+	@Test void internalWorkerApiAcceptsOnlyWorkerRole() throws Exception {
+		mvc.perform(post("/internal/jobs/claim")).andExpect(status().isUnauthorized());
+		mvc.perform(post("/internal/jobs/claim").header("Authorization",
+			"Bearer " + token(KEY, ISSUER, "waifu-api", Instant.now().plusSeconds(300), List.of("user"))))
+			.andExpect(status().isForbidden());
+		// A valid worker token passes the security filter: the queue answers 200 with a job
+		// or 404 when empty (shared H2 may contain jobs left by other tests).
+		mvc.perform(post("/internal/jobs/claim").header("Authorization",
+			"Bearer " + token(KEY, ISSUER, "waifu-api", Instant.now().plusSeconds(300), List.of("worker"))))
+			.andExpect(result -> {
+				int status = result.getResponse().getStatus();
+				assertTrue(status == 200 || status == 404, "expected 200 or 404, got " + status);
+			});
+	}
+	@Test void publicShareRoutesDoNotRequireAuthentication() throws Exception {
+		mvc.perform(get("/f/nonexistent-share-token")).andExpect(status().isNotFound());
+		mvc.perform(get("/f/nonexistent-share-token/qr.png")).andExpect(status().isNotFound());
+		mvc.perform(get("/f/nonexistent-share-token/model.glb")).andExpect(status().isNotFound());
+	}
 	@Test void configurationAndOpenApiArePublicAndContainNoCredentials() throws Exception {
 		mvc.perform(get("/api/auth/config")).andExpect(status().isOk())
 			.andExpect(jsonPath("$.clientId").value("waifu-web"))
@@ -86,9 +105,12 @@ class JwtSecurityTests {
 		catch (JOSEException failure) { throw new IllegalStateException(failure); }
 	}
 	private static String token(RSAKey key, String issuer, String audience, Instant expires, boolean role) throws Exception {
+		return token(key, issuer, audience, expires, role ? List.of("user") : List.of());
+	}
+	private static String token(RSAKey key, String issuer, String audience, Instant expires, List<String> roles) throws Exception {
 		var claims = new JWTClaimsSet.Builder().issuer(issuer).audience(audience).subject("test-subject")
 			.issueTime(Date.from(Instant.now().minusSeconds(180))).claim("preferred_username", "demo")
-			.claim("realm_access", Map.of("roles", role ? List.of("user") : List.of()));
+			.claim("realm_access", Map.of("roles", roles));
 		if (expires != null) claims.expirationTime(Date.from(expires));
 		var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), claims.build());
 		jwt.sign(new RSASSASigner(key));
