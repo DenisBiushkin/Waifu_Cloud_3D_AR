@@ -13,7 +13,45 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate.default_schema: waifu_cloud
+  flyway:
+    default-schema: waifu_cloud
+    schemas: waifu_cloud
   servlet:
     multipart:
       max-file-size: 10MB
       max-request-size: 11MB
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${app.keycloak.issuer-uri}
+          jwk-set-uri: ${app.keycloak.jwk-set-uri}
+          audiences: ${app.keycloak.audience}
+
+server:
+  port: ${SERVER_PORT:${API_PORT:8080}}
+
+app:
+  backend:
+    # Canonical external URL of this backend, also used by Swagger and sharing.
+    url: ${BACKEND_URL:http://localhost:8080}
+  keycloak:
+    issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/waifu}
+    jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/waifu/protocol/openid-connect/certs}
+    client-id: ${KEYCLOAK_CLIENT_ID:waifu-web}
+    audience: ${KEYCLOAK_AUDIENCE:waifu-api}
+    required-role: ${KEYCLOAK_REQUIRED_ROLE:user}
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY}
+    secret-key: ${MINIO_SECRET_KEY}
+    bucket: ${MINIO_BUCKET:waifu-private}
+    region: ${MINIO_REGION:us-east-1}
+
+springdoc:
+  swagger-ui:
+    oauth:
+      client-id: ${app.keycloak.client-id}
+      use-pkce-with-authorization-code-grant: true

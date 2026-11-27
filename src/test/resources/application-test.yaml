@@ -1,6 +1,12 @@
 spring:
   datasource:
-    url: jdbc:h2:mem:waifu_cloud_test;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:waifu_cloud_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
+app:
+  backend:
+    url: http://localhost:8080
+  minio:
+    access-key: test-access-key
+    secret-key: test-only-secret-key

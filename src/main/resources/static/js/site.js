@@ -118,7 +118,7 @@
     $('#processing-note').hidden = false;
     // This frontend preview intentionally makes no upload or generation requests.
   });
-  $('#account-button').addEventListener('click', () => openInfo('Твоя коллекция скоро здесь', 'Вход и личные задания появятся после подключения сервера. Сейчас можно выбрать фотографию и рассмотреть демонстрационную фигурку.'));
+  window.addEventListener('waifu:logout', clearPhoto);
   $('#share-button').addEventListener('click', () => openInfo('У фигурки будет своя ссылка', 'После генерации здесь появятся ссылка и QR-код. Друг сможет открыть твою фигурку без входа. Сейчас справа показан готовый демонстрационный персонаж.'));
   $('#dialog-close').addEventListener('click', () => dialog.close());
   $('#dialog-ok').addEventListener('click', () => dialog.close());
