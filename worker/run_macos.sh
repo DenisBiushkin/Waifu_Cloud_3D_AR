@@ -19,9 +19,13 @@ if [ ! -f "$REPO_ROOT/.env" ]; then
   exit 1
 fi
 
-secret="$(grep -E '^WORKER_CLIENT_SECRET=' "$REPO_ROOT/.env" | head -1 | cut -d= -f2-)"
-api_port="$(grep -E '^API_PORT=' "$REPO_ROOT/.env" | head -1 | cut -d= -f2-)"
-kc_port="$(grep -E '^KEYCLOAK_PORT=' "$REPO_ROOT/.env" | head -1 | cut -d= -f2-)"
+read_env() {
+  # Optional ports may be absent; grep under pipefail used to abort startup.
+  awk -v key="$1" 'index($0, key "=") == 1 {sub(/^[^=]*=/, ""); sub(/\r$/, ""); print; exit}' "$REPO_ROOT/.env"
+}
+secret="$(read_env WORKER_CLIENT_SECRET)"
+api_port="$(read_env API_PORT)"
+kc_port="$(read_env KEYCLOAK_PORT)"
 if [ -z "$secret" ]; then
   echo "WORKER_CLIENT_SECRET пуст в .env — выполните python3 tools/init_env.py" >&2
   exit 1
@@ -43,5 +47,9 @@ export WORKER_FORCE_RESOLUTION="${WORKER_FORCE_RESOLUTION:-}"
 # на CPU пооператорно, без полного переноса модели на CPU.
 export PYTORCH_ENABLE_MPS_FALLBACK="${PYTORCH_ENABLE_MPS_FALLBACK:-1}"
 export PYTHONPATH="$DIR/triposr-src${PYTHONPATH:+:$PYTHONPATH}"
+
+# A previously created container can still run even after adding a profile.
+# Stop it before native TripoSR starts so mock cannot claim real jobs.
+docker compose --project-directory "$REPO_ROOT" stop worker
 
 exec "$DIR/venv/bin/python" "$SCRIPT_DIR/main.py"

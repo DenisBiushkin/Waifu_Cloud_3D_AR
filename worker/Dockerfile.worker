@@ -54,6 +54,9 @@ RUN if [ "$FULL_TRIPOSR" = "1" ]; then \
 # Код воркера (контекст сборки — worker/, поэтому COPY без префикса каталога).
 COPY main.py memory_info.py mock_model.py photo_select.py triposr_model.py ./
 
+# Catch missing local modules during the build instead of a restart loop.
+RUN python -c "import main"
+
 # Не root. /weights — точка монтирования тома с весами (полный режим);
 # владелец нужен для скачивания весов при WORKER_DOWNLOAD_WEIGHTS=1.
 RUN useradd --create-home --uid 10001 worker \

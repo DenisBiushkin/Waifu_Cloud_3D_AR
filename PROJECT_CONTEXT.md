@@ -310,3 +310,29 @@ share/QR/страница 200).
 Внешняя папка контекста:
 `/Users/denisbiushkin/Desktop/Контексты проектов Android/Waifu_backend контекст/`.
 Там должны быть PROJECT_CONTEXT.md, AR_Figure_Backend_Plan.md, GIT_STATE.md.
+
+## Исправление запуска worker — 28.11.2026
+
+Диагностика: Docker worker циклически падал на `import memory_info`.
+Исправление COPY было в исходниках, но оба старых образа не содержали модуль;
+контейнер продолжал использовать старый image. Нативный worker был остановлен.
+`tools/sync_keycloak.py` обновляет также worker-клиент; сбой происходил до JWT.
+
+В `feature/worker-startup` Docker worker вынесен в профиль `worker`:
+обычный `docker compose up -d` запускает инфраструктуру без генератора.
+Docker-вариант: `docker compose --profile worker up --build -d` (по умолчанию mock).
+В Dockerfile добавлена проверка `import main` при сборке. Образ пересобран успешно.
+`worker/run_macos.sh` останавливает старый Docker worker перед нативным запуском;
+чтение необязательных портов исправлено (раньше grep + pipefail завершал скрипт,
+если API_PORT/KEYCLOAK_PORT отсутствовали, хотя были предусмотрены defaults).
+
+На Mac запущен нативный FULL worker в отдельном процессе; лог:
+`/private/tmp/waifu-native-worker-startup.log`, PID-файл:
+`/private/tmp/waifu-native-worker-startup.pid`. После перезагрузки запускать
+`worker/run_macos.sh` заново. Автозапуск при входе не устанавливался.
+
+Проверка после исправления: сборка Docker worker и импорт `main` в новом образе
+успешны; `bash -n` и `git diff --check` прошли. Нативный worker завершил два
+ожидавших задания: high/384 — GLB 6 210 500 байт, 65 с; auto/128 —
+621 864 байт, 6,6 с. Обе модели приняты backend (`complete`, mock=False).
+Препроцессинг rembg отработал успешно. Полная генерация в Docker не проверялась.
