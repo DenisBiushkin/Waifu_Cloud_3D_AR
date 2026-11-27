@@ -95,20 +95,28 @@
     <div class="section-heading"><div><p class="eyebrow">ТВОЯ МАЛЕНЬКАЯ 3D-СТУДИЯ</p><h2 id="studio-title">Давай создадим что-то особенное</h2></div><span class="stage-label"><span></span> Предпросмотр интерфейса</span></div>
     <div class="studio-grid">
       <section class="card upload-card" aria-labelledby="upload-title">
-        <div class="card-heading"><span class="section-icon"><svg><use href="#i-image"/></svg></span><div><h3 id="upload-title">Всё начинается с фотографии</h3><p>Один снимок любимой фигурки</p></div></div>
-        <input class="visually-hidden" type="file" id="photo-input" accept="image/jpeg,image/png" aria-label="Выберите фотографию в формате JPEG или PNG">
+        <div class="card-heading"><span class="section-icon"><svg><use href="#i-image"/></svg></span><div><h3 id="upload-title">Всё начинается с фотографии</h3><p>До восьми снимков любимой фигурки</p></div></div>
+        <input class="visually-hidden" type="file" id="photo-input" accept="image/jpeg,image/png" multiple aria-label="Выберите до восьми фотографий в формате JPEG или PNG">
         <button class="drop-zone" id="drop-zone" type="button" aria-describedby="upload-rules">
-          <span class="upload-icon"><svg><use href="#i-upload"/></svg></span><strong>Перетащи фотографию сюда</strong><span>или <span class="purple-text">выбери файл</span> на устройстве</span><small id="upload-rules">JPG или PNG · до 10 МБ</small>
+          <span class="upload-icon"><svg><use href="#i-upload"/></svg></span><strong>Перетащи фотографии сюда</strong><span>или <span class="purple-text">выбери файлы</span> на устройстве</span><small id="upload-rules">JPG или PNG · до 8 фото · до 10 МБ каждый</small>
         </button>
-        <div class="photo-preview" id="photo-preview" hidden><img id="selected-photo" alt="Выбранная фотография"><div class="photo-meta"><span><strong id="photo-name"></strong><small id="photo-size"></small></span><button class="icon-button" id="remove-photo" aria-label="Удалить выбранную фотографию"><svg><use href="#i-close"/></svg></button></div></div>
+        <div class="photo-preview" id="photo-preview" hidden>
+          <div class="photo-preview-head">
+            <span class="photo-count" id="photo-count" aria-live="polite">0/8</span>
+            <span class="photo-count-note">Воркер сам выберет лучший кадр</span>
+            <button class="icon-button" id="remove-all-photos" type="button" aria-label="Удалить все выбранные фотографии"><svg><use href="#i-close"/></svg></button>
+          </div>
+          <ul class="photo-thumbs" id="photo-thumbs" aria-label="Выбранные фотографии"></ul>
+        </div>
         <p class="inline-error" id="upload-error" role="alert" hidden></p>
         <div class="photo-tip"><span>✧</span><p>Фигурка целиком, хороший свет и простой фон.<br>Так магия сработает лучше.</p></div>
         <button class="button button-primary generate-button" id="generate-button" disabled><svg><use href="#i-sparkles"/></svg><span>Создать 3D-фигурку</span></button>
         <p class="local-note"><svg><use href="#i-lock"/></svg> Пока фото остаётся только в твоём браузере</p>
-        <div class="processing-note" id="processing-note" role="status" hidden><svg><use href="#i-info"/></svg><span>Отправляем фотографию и строим 3D-модель. Обычно это занимает пару минут — не закрывай страницу.</span></div>
+        <div class="processing-note" id="processing-note" role="status" hidden><svg><use href="#i-info"/></svg><span>Отправляем фотографии и строим 3D-модель. Обычно это занимает пару минут — не закрывай страницу.</span></div>
         <div class="job-status" id="job-status" role="status" hidden>
           <div class="job-status-head"><span class="job-badge status-badge status-queued" id="job-badge">В очереди</span><span class="demo-badge job-mock" id="job-mock-badge" hidden>ДЕМО-МОДЕЛЬ</span></div>
           <p class="job-detail" id="job-detail"></p>
+          <p class="job-frame" id="job-frame" hidden></p>
           <div class="job-progress" id="job-progress" hidden><span class="job-progress-bar"></span></div>
           <p class="inline-error job-error" id="job-error" role="alert" hidden></p>
         </div>

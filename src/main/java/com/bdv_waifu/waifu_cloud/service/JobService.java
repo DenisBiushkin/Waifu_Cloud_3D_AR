@@ -5,10 +5,12 @@ import com.bdv_waifu.waifu_cloud.domain.JobStatus;
 import com.bdv_waifu.waifu_cloud.domain.StoredObjectDomain;
 import com.bdv_waifu.waifu_cloud.dto.*;
 import com.bdv_waifu.waifu_cloud.entity.FigureEntity;
+import com.bdv_waifu.waifu_cloud.entity.FigurePhotoEntity;
 import com.bdv_waifu.waifu_cloud.entity.GenerationJobEntity;
 import com.bdv_waifu.waifu_cloud.exception.BadRequestException;
 import com.bdv_waifu.waifu_cloud.exception.ConflictException;
 import com.bdv_waifu.waifu_cloud.exception.NotFoundException;
+import com.bdv_waifu.waifu_cloud.repository.FigurePhotoRepository;
 import com.bdv_waifu.waifu_cloud.repository.FigureRepository;
 import com.bdv_waifu.waifu_cloud.repository.GenerationJobRepository;
 import com.bdv_waifu.waifu_cloud.storage.ObjectStorage;
@@ -23,19 +25,22 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Service
 public class JobService {
 	private final GenerationJobRepository jobs;
 	private final FigureRepository figures;
+	private final FigurePhotoRepository photos;
 	private final ObjectStorage storage;
 	private final JobsProperties properties;
 	private final TransactionTemplate transactions;
 
-	public JobService(GenerationJobRepository jobs, FigureRepository figures, ObjectStorage storage,
-		JobsProperties properties, PlatformTransactionManager manager) {
-		this.jobs = jobs; this.figures = figures; this.storage = storage; this.properties = properties;
+	public JobService(GenerationJobRepository jobs, FigureRepository figures, FigurePhotoRepository photos,
+		ObjectStorage storage, JobsProperties properties, PlatformTransactionManager manager) {
+		this.jobs = jobs; this.figures = figures; this.photos = photos; this.storage = storage;
+		this.properties = properties;
 		this.transactions = new TransactionTemplate(manager);
 		this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
 	}
@@ -44,7 +49,9 @@ public class JobService {
 		GenerationJobEntity job = jobOrNotFound(jobId);
 		FigureEntity figure = figures.findById(job.getFigureId()).orElseThrow(() -> new NotFoundException("Фигура не найдена"));
 		if (!figure.getUserId().equals(userId)) throw new NotFoundException("Задание не найдено");
-		return new JobStatusDto(job.getId(), job.getStatus().name(), job.getAttempt(), job.getErrorMessage(), figure.isMock());
+		List<FigurePhotoEntity> figurePhotos = photos.findByFigureIdOrderByOrdinalAsc(figure.getId());
+		return new JobStatusDto(job.getId(), job.getStatus().name(), job.getAttempt(), job.getErrorMessage(),
+			figure.isMock(), figurePhotos.size(), selectedOrdinal(figurePhotos));
 	}
 
 	/** Atomically claims the oldest QUEUED job with attempts left, or 404 when the queue is empty. */
@@ -55,8 +62,12 @@ public class JobService {
 		if (jobs.claim(leaseToken, leaseExpiresAt) == 0) throw new NotFoundException("В очереди нет заданий");
 		GenerationJobEntity job = jobs.findByLeaseToken(leaseToken)
 			.orElseThrow(() -> new IllegalStateException("Задание не найдено после захвата"));
+		List<PhotoRefDto> refs = photos.findByFigureIdOrderByOrdinalAsc(job.getFigureId()).stream()
+			.map(photo -> new PhotoRefDto(photo.getOrdinal(),
+				"/internal/jobs/" + job.getId() + "/source/" + photo.getOrdinal()))
+			.toList();
 		return new ClaimJobDto(job.getId(), job.getFigureId(), job.getAttempt(), leaseToken,
-			properties.leaseSeconds(), "/internal/jobs/" + job.getId() + "/source");
+			properties.leaseSeconds(), "/internal/jobs/" + job.getId() + "/source", refs);
 	}
 
 	@Transactional
@@ -68,22 +79,29 @@ public class JobService {
 		return new HeartbeatResponse(properties.leaseSeconds());
 	}
 
-	public StoredObjectDomain source(UUID jobId, UUID leaseToken) {
+	public StoredObjectDomain source(UUID jobId, UUID leaseToken, int ordinal) {
 		GenerationJobEntity job = jobOrNotFound(jobId);
 		requireLease(job, leaseToken);
 		FigureEntity figure = figures.findById(job.getFigureId()).orElseThrow(() -> new NotFoundException("Фигура не найдена"));
-		return storage.open(figure.getOriginalKey());
+		FigurePhotoEntity photo = photos.findByFigureIdAndOrdinal(figure.getId(), ordinal)
+			.orElseThrow(() -> new NotFoundException("Фото не найдено"));
+		return storage.open(photo.getS3Key());
 	}
 
 	/**
 	 * Fencing is checked before the storage write and again inside the commit
-	 * transaction, so model_key and DONE stay atomic even under concurrent calls.
+	 * transaction, so model_key, the selected photo and DONE stay atomic even under
+	 * concurrent calls. An unknown selectedOrdinal is a 400 and leaves the job RUNNING.
 	 */
-	public CompleteJobResultDto complete(UUID jobId, UUID leaseToken, boolean mock, MultipartFile modelFile) {
+	public CompleteJobResultDto complete(UUID jobId, UUID leaseToken, boolean mock, int selectedOrdinal,
+		MultipartFile modelFile) {
 		GenerationJobEntity job = jobOrNotFound(jobId);
 		FigureEntity figure = figures.findById(job.getFigureId()).orElseThrow(() -> new NotFoundException("Фигура не найдена"));
 		requireLease(job, leaseToken);
 		byte[] model = readModel(modelFile);
+		List<FigurePhotoEntity> figurePhotos = photos.findByFigureIdOrderByOrdinalAsc(figure.getId());
+		if (figurePhotos.stream().noneMatch(photo -> photo.getOrdinal() == selectedOrdinal))
+			throw new BadRequestException("Фото с номером " + selectedOrdinal + " не существует");
 		String modelKey = "users/" + figure.getUserId() + "/figures/" + figure.getId() + "/model.glb";
 		storage.put(modelKey, new ByteArrayInputStream(model), model.length, "model/gltf-binary");
 		transactions.executeWithoutResult(status -> {
@@ -94,13 +112,15 @@ public class JobService {
 			figureInTx.setModelKey(modelKey);
 			figureInTx.setModelContentType("model/gltf-binary");
 			figureInTx.setMock(mock);
+			figurePhotos.forEach(photo -> photo.setSelected(photo.getOrdinal() == selectedOrdinal));
+			photos.saveAll(figurePhotos);
 			fresh.setStatus(JobStatus.DONE);
 			fresh.setLeaseToken(null);
 			fresh.setLeaseExpiresAt(null);
 			jobs.save(fresh);
 			figures.save(figureInTx);
 		});
-		return new CompleteJobResultDto(JobStatus.DONE.name());
+		return new CompleteJobResultDto(JobStatus.DONE.name(), selectedOrdinal);
 	}
 
 	@Transactional
@@ -112,7 +132,7 @@ public class JobService {
 		job.setLeaseExpiresAt(null);
 		job.setErrorMessage(request.errorMessage());
 		jobs.save(job);
-		return new CompleteJobResultDto(JobStatus.FAILED.name());
+		return new CompleteJobResultDto(JobStatus.FAILED.name(), null);
 	}
 
 	/** Periodically returns lost leases to the queue or fails jobs with exhausted attempts. */
@@ -121,6 +141,11 @@ public class JobService {
 	public void requeueExpiredJobs() {
 		jobs.requeueExpired();
 		jobs.failExhausted();
+	}
+
+	private static Integer selectedOrdinal(List<FigurePhotoEntity> figurePhotos) {
+		return figurePhotos.stream().filter(FigurePhotoEntity::isSelected)
+			.map(FigurePhotoEntity::getOrdinal).findFirst().orElse(null);
 	}
 
 	private GenerationJobEntity jobOrNotFound(UUID jobId) {

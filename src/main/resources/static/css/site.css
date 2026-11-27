@@ -948,43 +948,88 @@ h2 {
   margin-top:22px;
   border:1px solid #e9e2f1;
   border-radius:13px;
+  background:#fdfcff;
+  padding:12px;
   overflow:hidden
 }
 
-.photo-preview>img {
-  display:block;
-  width:100%;
-  height:166px;
-  object-fit:contain;
-  background:#f7f4fb
-}
-
-.photo-meta {
+.photo-preview-head {
   display:flex;
   align-items:center;
-  justify-content:space-between;
   gap:10px;
-  padding:12px 14px
+  margin-bottom:10px
 }
 
-.photo-meta>span {
-  min-width:0;
-  display:flex;
-  flex-direction:column;
-  gap:4px
-}
-
-.photo-meta strong {
+.photo-count {
   font-size:12px;
-  font-weight:500;
+  font-weight:550;
+  color:#7a6b8f;
+  background:#f2edf9;
+  border-radius:20px;
+  padding:4px 10px;
+  white-space:nowrap
+}
+
+.photo-count-note {
+  flex:1;
+  min-width:0;
+  font-size:11px;
+  color:#a598af
+}
+
+.photo-thumbs {
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(96px,1fr));
+  gap:10px
+}
+
+.photo-thumb {
+  position:relative;
+  border:1px solid #ece6f3;
+  border-radius:10px;
+  overflow:hidden;
+  background:#f7f4fb;
+  transition:border-color .15s
+}
+
+.photo-thumb:hover {
+  border-color:#c8b3e8
+}
+
+.photo-thumb img {
+  display:block;
+  width:100%;
+  height:88px;
+  object-fit:cover;
+  background:#f3eef9
+}
+
+.photo-thumb-name {
+  display:block;
+  padding:6px 8px;
+  font-size:10px;
+  color:#8b8493;
   white-space:nowrap;
   overflow:hidden;
   text-overflow:ellipsis
 }
 
-.photo-meta small {
-  font-size:10px;
-  color:#a598af
+.photo-remove {
+  position:absolute;
+  top:6px;
+  right:6px;
+  width:24px;
+  height:24px;
+  padding:4px;
+  background:#ffffffd9
+}
+
+.photo-remove svg {
+  width:12px;
+  height:12px
 }
 
 .inline-error {
@@ -1758,12 +1803,12 @@ dialog .button {
   font-size:12px
 }
 
-.photo-meta strong {
-  font-size:14px
+.photo-thumb-name {
+  font-size:12px
 }
 
-.photo-meta small {
-  font-size:12px
+.photo-count {
+  font-size:13px
 }
 
 .inline-error {
@@ -1961,6 +2006,16 @@ dialog .button {
   line-height:1.6
 }
 
+.job-frame {
+  margin:10px 0 0;
+  padding:8px 10px;
+  border-radius:8px;
+  background:#e9f1ee;
+  color:#7ba391;
+  font-size:12px;
+  line-height:1.5
+}
+
 .job-progress {
   margin-top:12px;
   height:6px;
@@ -2120,6 +2175,12 @@ dialog .button {
   align-items:center;
   gap:8px;
   margin-top:8px
+}
+
+.figure-item-photos {
+  margin-top:6px;
+  font-size:11px;
+  color:#8b8493
 }
 
 .figure-item-title {
@@ -2297,5 +2358,22 @@ dialog .button {
   }
   .guest-subtitle {
     font-size:13px
+  }
+}
+
+/* --- Мультифото: миниатюры на узких экранах --- */
+@media(max-width:520px) {
+  .photo-thumbs {
+    grid-template-columns:repeat(auto-fill,minmax(78px,1fr))
+  }
+  .photo-thumb img {
+    height:70px
+  }
+  .photo-preview-head {
+    flex-wrap:wrap
+  }
+  .photo-count-note {
+    order:3;
+    flex-basis:100%
   }
 }

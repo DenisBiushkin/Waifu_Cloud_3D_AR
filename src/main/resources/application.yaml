@@ -21,7 +21,8 @@ spring:
   servlet:
     multipart:
       max-file-size: 10MB
-      max-request-size: 11MB
+      # 8 photos x 10 MiB plus multipart overhead.
+      max-request-size: 84MB
   security:
     oauth2:
       resourceserver:
@@ -40,6 +41,8 @@ app:
   figures:
     # Photo upload limit in bytes (10 MiB); matched by spring.servlet.multipart.max-file-size.
     max-upload-bytes: 10485760
+    # Maximum number of photos accepted per figure upload.
+    max-photos: 8
   jobs:
     # Queue lease length and retry policy for generation jobs.
     lease-seconds: 60

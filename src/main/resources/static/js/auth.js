@@ -79,6 +79,35 @@ async function uploadMultipart(path, file) {
   return response.json();
 }
 
+// Текст ошибки из тела ответа: JSON-сообщение, а если тело не JSON —
+// обычный текст (например, 400/413 при загрузке фото).
+async function responseErrorText(response) {
+  const message = await errorMessage(response);
+  if (message) return message;
+  try {
+    const text = await response.text();
+    if (text && text.trim()) return text.trim();
+  } catch {
+    // тело недоступно — вернём null
+  }
+  return null;
+}
+
+// Multipart POST с полем `files` (несколько частей, до 8 фото) и Bearer-токеном;
+// Content-Type выставляет браузер. При 400/413 ошибка — текстом из тела ответа.
+async function uploadMultipartMulti(path, files) {
+  if (!Array.isArray(files) || files.length === 0) throw new Error('Фотографии не выбраны.');
+  if (files.length > 8) throw new Error('Можно загрузить не больше 8 фотографий.');
+  const form = new FormData();
+  for (const file of files) form.append('files', file, file.name);
+  const response = await request(path, { method: 'POST', body: form });
+  if (!response.ok) {
+    const text = await responseErrorText(response);
+    throw new Error(text || `Не удалось загрузить фотографии (${response.status}).`);
+  }
+  return response.json();
+}
+
 async function initialize() {
   const response = await fetch('/api/auth/config', { credentials: 'omit', cache: 'no-store' });
   if (!response.ok) throw new Error('Не удалось загрузить настройки входа.');
@@ -127,4 +156,4 @@ logoutButton.addEventListener('click', async () => {
   finally { logoutButton.disabled = false; }
 });
 
-window.waifuApi = Object.freeze({ request, requestJson, requestBlob, uploadMultipart, ready });
+window.waifuApi = Object.freeze({ request, requestJson, requestBlob, uploadMultipart, uploadMultipartMulti, ready });

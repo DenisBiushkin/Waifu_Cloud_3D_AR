@@ -1,9 +1,10 @@
-"""Сквозная проверка конвейера: логин (PKCE) -> загрузка фото -> очередь ->
-worker -> DONE -> share-ссылка -> model.glb и qr.png.
+"""Сквозная проверка конвейера: логин (PKCE) -> загрузка 1..8 фото -> очередь ->
+worker (автовыбор лучшего кадра) -> DONE -> share-ссылка -> model.glb и qr.png.
 
 Использует учётку demo из игнорируемого .env. Пароли/токены не печатает.
-Запуск: python3 tools/smoke_pipeline.py [путь-к-jpeg|png] [таймаут-опроса-сек]
-Фото по умолчанию: тестовая папка «Для тестов фото Anime» (Unknown.jpeg).
+Запуск: python3 tools/smoke_pipeline.py [фото1 [фото2 ...]] [таймаут-сек]
+Последний аргумент, если это число — таймаут опроса (по умолчанию 1200).
+Фото по умолчанию: первое фото тестовой папки «Для тестов фото Anime».
 """
 import base64
 import hashlib
@@ -123,35 +124,46 @@ def login(backend, env):
     return tokens["access_token"], tokens["refresh_token"]
 
 
-def multipart_body(field, filename, content, content_type):
+def multipart_body(field, files, content_type):
+    """multipart с повторяющимися частями поля field (список (имя, байты, тип))."""
     boundary = "----waifu" + uuid.uuid4().hex
     parts = []
-    parts.append(("--%s" % boundary).encode())
-    parts.append(("Content-Disposition: form-data; name=\"%s\"; filename=\"%s\"" %
-                  (field, filename)).encode())
-    parts.append(("Content-Type: %s" % content_type).encode())
-    parts.append(b"")
-    parts.append(content)
+    for filename, content, file_type in files:
+        parts.append(("--%s" % boundary).encode())
+        parts.append(("Content-Disposition: form-data; name=\"%s\"; filename=\"%s\"" %
+                      (field, filename)).encode())
+        parts.append(("Content-Type: %s" % file_type).encode())
+        parts.append(b"")
+        parts.append(content)
     parts.append(("--%s--" % boundary).encode())
     body = b"\r\n".join(parts)
     return body, "multipart/form-data; boundary=%s" % boundary
 
 
 def main():
-    photo_path = Path(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_PHOTO)
-    poll_timeout = int(sys.argv[2]) if len(sys.argv) > 2 else 1200
+    args = sys.argv[1:]
+    poll_timeout = 1200
+    if args and args[-1].isdigit():
+        poll_timeout = int(args.pop())
+    photo_paths = [Path(p) for p in args] or [Path(DEFAULT_PHOTO)]
+    assert 1 <= len(photo_paths) <= 8, "от 1 до 8 фото"
     env = env_file()
     backend = env.get("BACKEND_URL", "http://localhost:8080").rstrip("/")
     print("backend:", backend)
     token, _refresh = login(backend, env)
     headers = {"Authorization": "Bearer " + token}
 
-    photo = photo_path.read_bytes()
-    print("фото: %s (%d байт)" % (photo_path, len(photo)))
-    body, content_type = multipart_body("file", photo_path.name, photo, "image/jpeg")
+    photos = []
+    for path in photo_paths:
+        content = path.read_bytes()
+        ext = path.suffix.lower().lstrip(".")
+        photos.append((path.name, content, "image/" + ("png" if ext == "png" else "jpeg")))
+        print("фото: %s (%d байт)" % (path, len(content)))
+    body, content_type = multipart_body("files", photos, None)
     upload = request_json(backend + "/api/figures", data=body,
                           headers={**headers, "Content-Type": content_type})
     figure_id, job_id = upload["figureId"], upload["jobId"]
+    photo_count = upload.get("photoCount", len(photos))
     print("upload 202:", upload)
 
     deadline = time.time() + poll_timeout
@@ -164,6 +176,12 @@ def main():
         time.sleep(2)
     assert status and status["status"] == "DONE", \
         "Job did not finish DONE in time: %s" % status
+    assert status.get("photoCount") == len(photos), \
+        "photoCount mismatch: %s != %s" % (status.get("photoCount"), len(photos))
+    selected = status.get("selectedOrdinal")
+    assert isinstance(selected, int) and 1 <= selected <= len(photos), \
+        "selectedOrdinal вне диапазона: %r" % selected
+    print("воркер выбрал кадр %s из %s для генерации" % (selected, len(photos)))
 
     share = request_json(backend + "/api/figures/" + figure_id + "/share",
                          data=b"", headers=headers)

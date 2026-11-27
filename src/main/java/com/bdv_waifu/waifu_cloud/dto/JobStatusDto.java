@@ -9,4 +9,6 @@ public record JobStatusDto(
 	@Schema(description = "QUEUED, RUNNING, DONE или FAILED") String status,
 	@Schema(description = "Номер текущей попытки") int attempt,
 	@Schema(description = "Текст ошибки, если задание завершилось неудачей") String errorMessage,
-	@Schema(description = "Было ли задание обработано в mock-режиме") boolean mock) { }
+	@Schema(description = "Было ли задание обработано в mock-режиме") boolean mock,
+	@Schema(description = "Число фото фигурки") int photoCount,
+	@Schema(description = "Порядковый номер выбранного кадра (1-based) или null, пока кадр не выбран") Integer selectedOrdinal) { }

@@ -40,27 +40,32 @@ public class WorkerJobController {
 		return jobs.heartbeat(jobId, request);
 	}
 
-	@Operation(summary = "Исходное изображение задания", description = "Байты оригинала; аренда проверяется по заголовку X-Lease-Token")
-	@ApiResponse(responseCode = "200", description = "Байты оригинала JPEG/PNG")
-	@ApiResponse(responseCode = "404", description = "Задание не найдено")
+	@Operation(summary = "Исходные фото задания", description = "Байты фото с порядковым номером ordinal (1-based); без ordinal отдаётся первое фото; аренда проверяется по заголовку X-Lease-Token")
+	@ApiResponse(responseCode = "200", description = "Байты фото JPEG/PNG")
+	@ApiResponse(responseCode = "404", description = "Задание или фото с таким ordinal не найдены")
 	@ApiResponse(responseCode = "409", description = "Недействительный или просроченный lease token")
-	@GetMapping("/{jobId}/source")
-	public ResponseEntity<Resource> source(@PathVariable UUID jobId, @RequestHeader("X-Lease-Token") UUID leaseToken) {
-		var object = jobs.source(jobId, leaseToken);
+	@GetMapping(value = {"/{jobId}/source", "/{jobId}/source/{ordinal}"})
+	public ResponseEntity<Resource> source(@PathVariable UUID jobId,
+		@PathVariable(required = false) Integer ordinal,
+		@RequestHeader("X-Lease-Token") UUID leaseToken) {
+		var object = jobs.source(jobId, leaseToken, ordinal == null ? 1 : ordinal);
 		return ResponseEntity.ok()
 			.contentType(MediaType.parseMediaType(object.contentType()))
 			.contentLength(object.size())
 			.body(new InputStreamResource(object.content()));
 	}
 
-	@Operation(summary = "Завершить задание моделью", description = "Сохраняет GLB и переводит задание в DONE; аренда и статус проверяются строго")
-	@ApiResponse(responseCode = "200", description = "Модель сохранена, статус DONE")
+	@Operation(summary = "Завершить задание моделью", description = "Сохраняет GLB, помечает фото selectedOrdinal выбранным (1-based, по умолчанию 1) и переводит задание в DONE; аренда и статус проверяются строго")
+	@ApiResponse(responseCode = "200", description = "Модель сохранена, статус DONE и номер выбранного кадра")
+	@ApiResponse(responseCode = "400", description = "Фото с таким selectedOrdinal не существует; задание остаётся RUNNING")
 	@ApiResponse(responseCode = "404", description = "Задание не найдено")
 	@ApiResponse(responseCode = "409", description = "Недействительный/просроченный lease token или статус не RUNNING")
 	@PostMapping(value = "/{jobId}/complete", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	public CompleteJobResultDto complete(@PathVariable UUID jobId, @RequestParam("leaseToken") UUID leaseToken,
-		@RequestParam("mock") boolean mock, @RequestParam("model") MultipartFile model) {
-		return jobs.complete(jobId, leaseToken, mock, model);
+		@RequestParam("mock") boolean mock,
+		@RequestParam(value = "selectedOrdinal", defaultValue = "1") int selectedOrdinal,
+		@RequestParam("model") MultipartFile model) {
+		return jobs.complete(jobId, leaseToken, mock, selectedOrdinal, model);
 	}
 
 	@Operation(summary = "Сообщить о неудаче", description = "Переводит задание в FAILED с текстом ошибки")

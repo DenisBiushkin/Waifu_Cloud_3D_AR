@@ -6,4 +6,4 @@ import org.springframework.validation.annotation.Validated;
 
 @Validated
 @ConfigurationProperties("app.figures")
-public record FiguresProperties(@Positive long maxUploadBytes) { }
+public record FiguresProperties(@Positive long maxUploadBytes, @Positive int maxPhotos) { }

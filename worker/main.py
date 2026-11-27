@@ -1,22 +1,29 @@
-"""Worker генерации 3D-моделей Waifu Cloud (ветка feature/upload-queue).
+"""Worker генерации 3D-моделей Waifu Cloud (ветка feature/multi-photo).
 
 Забирает задания через внутренний HTTP API backend, генерирует GLB и сообщает
 о завершении. Авторизация — Keycloak client_credentials (клиент waifu-worker,
 realm waifu), токен в заголовке Authorization: Bearer. Одновременно
 обрабатывается только одно задание (последовательно).
 
-Режимы:
+Задание несёт до 8 фото: воркер скачивает их все, выбирает самый резкий
+кадр (вариация Лапласиана, worker/photo_select.py) и генерирует GLB по
+нему, сообщая backend выбранный selectedOrdinal (1-based).
+
+Режимы (автовыбор кадра одинаков в обоих):
 - Mock (по умолчанию, WORKER_MOCK=1 или torch/triposr недоступны): mock_model
   генерирует демо-заглушку (НЕ результат TripoSR), complete с mock="true".
 - Full (WORKER_MOCK=0 и установлены torch/TripoSR): triposr_model, GLB
   с vertex colors, complete с mock="false".
 
 Контракт внутреннего API (см. controller/internal):
-- POST /internal/jobs/claim                     -> 200 {jobId, figureId, attempt,
-                                                   leaseToken, leaseSeconds, sourceUrl} | 404
-- GET  /internal/jobs/{id}/source (X-Lease-Token) -> байты JPEG/PNG | 409 lease потерян
+- POST /internal/jobs/claim -> 200 {jobId, figureId, attempt, leaseToken,
+  leaseSeconds, photos:[{ordinal, sourceUrl}]} | 404. Старое поле sourceUrl
+  (одно фото) поддерживается как фолбэк: photos нет -> ordinal 1.
+- GET /internal/jobs/{id}/source/{ordinal} (X-Lease-Token) -> байты JPEG/PNG;
+  409 lease потерян (задание бросаем); 404 фото нет (кадр пропускаем).
 - POST /internal/jobs/{id}/heartbeat {"leaseToken"} -> 200 | 409
-- POST /internal/jobs/{id}/complete (multipart: model, leaseToken, mock) -> 200 | 409 (fencing)
+- POST /internal/jobs/{id}/complete (multipart: model, leaseToken, mock,
+  selectedOrdinal) -> 200 {"status":"DONE","selectedOrdinal":N} | 409 (fencing)
 - POST /internal/jobs/{id}/fail {"leaseToken", "errorMessage"} -> 200 | 409
 
 409 = lease потерян/фенсинг: задание бросаем, внутри не ретраим.
@@ -34,6 +41,7 @@ from urllib.parse import urljoin
 import requests
 
 import mock_model
+import photo_select
 import triposr_model
 
 DEFAULTS = {
@@ -193,7 +201,11 @@ class BackendClient:
         return headers
 
     def claim(self):
-        """Возвращает dict задания или None, если заданий нет (404)."""
+        """Возвращает dict задания или None, если заданий нет (404).
+
+        Новый backend возвращает photos[] (мультифото); старый — одно поле
+        sourceUrl. Оба варианта поддерживаются (см. Worker._job_photos).
+        """
         url = urljoin(self.base + "/", "internal/jobs/claim")
         try:
             response = requests.post(url, headers=self._headers(), timeout=30)
@@ -219,13 +231,19 @@ class BackendClient:
             raise WorkerApiError("claim: нет полей: %s" % ", ".join(missing))
         return job
 
-    def source(self, job_id, lease_token, source_url=None):
-        """Байты JPEG/PNG исходника. 409 -> LeaseLostError."""
+    def source(self, job_id, lease_token, source_url=None, ordinal=None):
+        """Байты JPEG/PNG одного кадра. 409 -> LeaseLostError; 404 -> None.
+
+        Адрес кадра: sourceUrl из claim (если задан), иначе
+        /internal/jobs/{id}/source/{ordinal}, иначе старый путь /source.
+        """
         if source_url:
             if source_url.startswith("/"):
                 url = urljoin(self.base + "/", source_url.lstrip("/"))
             else:
                 url = source_url
+        elif ordinal is not None:
+            url = "%s/internal/jobs/%s/source/%s" % (self.base, job_id, ordinal)
         else:
             url = "%s/internal/jobs/%s/source" % (self.base, job_id)
         try:
@@ -236,9 +254,15 @@ class BackendClient:
             raise LeaseLostError(
                 "source: HTTP 409 — lease потерян или задание у другого воркера"
             )
+        if response.status_code == 404:
+            return None
         if response.status_code != 200:
             raise WorkerApiError("source: HTTP %s" % response.status_code)
         return response.content
+
+    def source_ordinal(self, job_id, lease_token, ordinal, source_url=None):
+        """Кадр #ordinal (1-based) задания по контракту photos[]. См. source."""
+        return self.source(job_id, lease_token, source_url=source_url, ordinal=ordinal)
 
     def heartbeat(self, job_id, lease_token):
         """True — 200; False — 409 (lease потерян)."""
@@ -258,24 +282,41 @@ class BackendClient:
             return False
         raise WorkerApiError("heartbeat: HTTP %s" % response.status_code)
 
-    def build_complete_request(self, job_id, lease_token, glb_bytes, is_mock):
-        """Multipart-запрос complete: файл model (GLB), поля leaseToken и mock."""
+    def build_complete_request(self, job_id, lease_token, glb_bytes, is_mock,
+                               selected_ordinal):
+        """Multipart-запрос complete: файл model (GLB), поля leaseToken, mock
+        и selectedOrdinal (1-based ordinal выбранного кадра)."""
         url = "%s/internal/jobs/%s/complete" % (self.base, job_id)
         files = {"model": ("model.glb", glb_bytes, "model/gltf-binary")}
-        data = {"leaseToken": lease_token, "mock": "true" if is_mock else "false"}
+        data = {
+            "leaseToken": lease_token,
+            "mock": "true" if is_mock else "false",
+            "selectedOrdinal": str(selected_ordinal),
+        }
         request = requests.Request(
             "POST", url, files=files, data=data, headers=self._headers()
         )
         return request.prepare()
 
-    def complete(self, job_id, lease_token, glb_bytes, is_mock):
+    def complete(self, job_id, lease_token, glb_bytes, is_mock, selected_ordinal):
         """True — 200; False — 409 (fencing)."""
-        prepared = self.build_complete_request(job_id, lease_token, glb_bytes, is_mock)
+        prepared = self.build_complete_request(
+            job_id, lease_token, glb_bytes, is_mock, selected_ordinal
+        )
         try:
             response = requests.Session().send(prepared, timeout=600)
         except requests.RequestException as error:
             raise WorkerApiError("complete: сеть: %s" % type(error).__name__) from error
         if response.status_code == 200:
+            try:
+                payload = response.json()
+            except ValueError:
+                payload = None
+            if isinstance(payload, dict):
+                echoed = payload.get("selectedOrdinal")
+                if echoed is not None and _integer(echoed, selected_ordinal) != selected_ordinal:
+                    log_warn("job %s: backend подтвердил selectedOrdinal=%s, "
+                             "ожидался %s" % (job_id, echoed, selected_ordinal))
             return True
         if response.status_code == 409:
             return False
@@ -336,7 +377,8 @@ class Heartbeat(threading.Thread):
 
 
 class Worker:
-    """Последовательная обработка: claim -> source -> генерация -> complete."""
+    """Последовательная обработка: claim -> скачивание всех фото -> выбор
+    лучшего кадра -> генерация -> complete."""
 
     def __init__(self, config):
         self.config = config
@@ -421,6 +463,58 @@ class Worker:
         else:
             log_warn("job %s: fail 409 — lease потерян" % job_id)
 
+    @staticmethod
+    def _job_photos(job):
+        """Список кадров задания [(ordinal, sourceUrl)] из claim.photos.
+
+        Старый backend (без photos) -> фолбэк: один кадр ordinal 1
+        с job.sourceUrl. Если и его нет — пустой список.
+        """
+        raw = job.get("photos")
+        photos = []
+        if isinstance(raw, list):
+            for entry in raw:
+                if not isinstance(entry, dict):
+                    continue
+                ordinal = _integer(entry.get("ordinal"), 0)
+                source_url = entry.get("sourceUrl") or None
+                if 1 <= ordinal <= 8 and ordinal not in (p[0] for p in photos):
+                    photos.append((ordinal, source_url))
+        if photos:
+            return sorted(photos)
+        source_url = job.get("sourceUrl")
+        return [(1, source_url)] if source_url else []
+
+    def _download_photos(self, job_id, lease_token, job):
+        """Скачивает все фото задания (последовательно, до 8).
+
+        Ошибка сети/404/пустой ответ одного кадра — WARN и пропуск кадра;
+        LeaseLostError пробрасывается (задание бросаем). Возвращает
+        {ordinal: bytes}; пустой dict — ни один кадр не получен.
+        """
+        downloaded = {}
+        for ordinal, source_url in self._job_photos(job):
+            if self.stop_event.is_set():
+                break
+            try:
+                data = self.client.source_ordinal(
+                    job_id, lease_token, ordinal, source_url
+                )
+            except LeaseLostError:
+                raise  # обрабатывается в process_job: задание бросаем
+            except WorkerApiError as error:
+                log_warn("job %s: фото %s скачать не удалось (%s); пропускаю"
+                         % (job_id, ordinal, error))
+                continue
+            if not data:
+                log_warn("job %s: фото %s отсутствует или пустое (source 404); "
+                         "пропускаю" % (job_id, ordinal))
+                continue
+            downloaded[ordinal] = data
+            log_info("job %s: фото %s получено, %d байт"
+                     % (job_id, ordinal, len(data)))
+        return downloaded
+
     def process_job(self, job):
         """Обработка одного задания с heartbeat-потоком. Блокирующая."""
         config = self.config
@@ -430,20 +524,33 @@ class Worker:
         lease_token = job["leaseToken"]
         lease_seconds = _integer(job.get("leaseSeconds"), config["lease_seconds"])
         interval = max(1, min(config["heartbeat_seconds"], max(1, lease_seconds // 3)))
-        log_info("задание: job=%s figure=%s attempt=%s lease=%ss" % (
-            job_id, figure_id, attempt, lease_seconds))
+        photos = self._job_photos(job)
+        log_info("задание: job=%s figure=%s attempt=%s lease=%ss фото=%s" % (
+            job_id, figure_id, attempt, lease_seconds, len(photos)))
         heartbeat = Heartbeat(
             self.client, job_id, lease_token, interval, external_stop=self.stop_event
         )
         heartbeat.start()
         try:
-            log_info("job %s: скачиваю исходное изображение (source)" % job_id)
-            image_bytes = self.client.source(job_id, lease_token, job.get("sourceUrl"))
-            log_info("job %s: изображение получено, %d байт" % (job_id, len(image_bytes)))
+            downloaded = self._download_photos(job_id, lease_token, job)
+            if not downloaded:
+                # Ни один кадр не скачан: НЕ fail — lease истечёт на backend
+                # и задание вернётся в очередь.
+                log_warn("job %s: ни одного фото не получено; complete не "
+                         "отправляю" % job_id)
+                return
             if self.stop_event.is_set():
                 log_warn("job %s: стоп-сигнал, задание бросаю" % job_id)
                 return
-            log_info("job %s: генерация GLB" % job_id)
+            ordinals = sorted(downloaded)
+            photos = [downloaded[ordinal] for ordinal in ordinals]
+            selected, scores = photo_select.select_best_photo(photos)
+            selected_ordinal = ordinals[selected - 1]
+            image_bytes = downloaded[selected_ordinal]
+            log_info("job %s: фото %s/%s выбрано, резкость scores=%s" % (
+                job_id, selected_ordinal, len(photos),
+                "[%s]" % ", ".join("%.3f" % score for score in scores)))
+            log_info("job %s: генерация GLB по фото %s" % (job_id, selected_ordinal))
             started = time.time()
             glb_bytes, is_mock = self._generate(image_bytes)
             log_info("job %s: GLB готов, %d байт, mock=%s, %.1fs" % (
@@ -456,7 +563,9 @@ class Worker:
                          % job_id)
                 return
             try:
-                delivered = self.client.complete(job_id, lease_token, glb_bytes, is_mock)
+                delivered = self.client.complete(
+                    job_id, lease_token, glb_bytes, is_mock, selected_ordinal
+                )
             except WorkerApiError as error:
                 # Генерация успешна, complete не прошёл: НЕ fail — lease истечёт
                 # на backend и задание вернётся в очередь.
@@ -467,7 +576,8 @@ class Worker:
                 log_warn("job %s: complete 409 (fencing) — lease просрочен или задание "
                          "у другого воркера" % job_id)
                 return
-            log_info("job %s: complete отправлен (mock=%s)" % (job_id, is_mock))
+            log_info("job %s: complete отправлен (mock=%s, selectedOrdinal=%s)"
+                     % (job_id, is_mock, selected_ordinal))
         except LeaseLostError as error:
             log_warn("job %s: %s — задание бросаю" % (job_id, error))
         except WorkerApiError as error:

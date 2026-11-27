@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,14 +32,19 @@ public class FiguresController {
 	private final UserService users;
 	private final JwtUserMapper identities;
 
-	@Operation(summary = "Загрузить фотографию", description = "JPEG или PNG до 10 МиБ; создаёт фигурку и задание генерации")
-	@ApiResponse(responseCode = "202", description = "Фигурка и задание созданы, статус QUEUED")
-	@ApiResponse(responseCode = "400", description = "Файл не является читаемым изображением JPEG/PNG")
-	@ApiResponse(responseCode = "413", description = "Файл превышает допустимый размер")
+	@Operation(summary = "Загрузить фотографии", description = "От 1 до 8 фото JPEG/PNG, каждое до 10 МиБ; создаёт фигурку и задание генерации. Параметр files — список фото; одиночный параметр file принимается для совместимости")
+	@ApiResponse(responseCode = "202", description = "Фигурка и задание созданы, статус QUEUED, photoCount — число фото")
+	@ApiResponse(responseCode = "400", description = "Нет фото, больше 8 фото или файл не является читаемым изображением JPEG/PNG")
+	@ApiResponse(responseCode = "413", description = "Какое-то фото превышает допустимый размер")
 	@PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
 	@ResponseStatus(HttpStatus.ACCEPTED)
-	public FigureUploadDto upload(@AuthenticationPrincipal Jwt jwt, @RequestParam("file") MultipartFile file) {
-		return figures.upload(userId(jwt), file);
+	public FigureUploadDto upload(@AuthenticationPrincipal Jwt jwt,
+		@RequestParam(value = "files", required = false) List<MultipartFile> files,
+		@RequestParam(value = "file", required = false) MultipartFile file) {
+		List<MultipartFile> photos = new ArrayList<>();
+		if (files != null) photos.addAll(files);
+		if (file != null) photos.add(file);
+		return figures.upload(userId(jwt), photos);
 	}
 
 	@Operation(summary = "Список фигурок владельца", description = "Статус фигурки совпадает со статусом её задания")
