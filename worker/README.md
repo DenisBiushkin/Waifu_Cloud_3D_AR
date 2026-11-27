@@ -14,6 +14,8 @@ backend, скачивает исходное фото (JPEG/PNG), генерир
 
 - `main.py` — цикл очереди, Keycloak client_credentials, HTTP-клиент контракта,
   heartbeat-поток, обработка сигналов;
+- `photo_select.py` — выбор лучшего кадра из мультифото (вариация Лапласиана,
+  только numpy+PIL, без cv2/scipy);
 - `mock_model.py` — mock-генератор GLB (без torch);
 - `triposr_model.py` — полный режим TripoSR (ленивая загрузка torch);
 - `requirements.txt` / `requirements-full.txt` — зависимости mock/полного режима;
@@ -30,11 +32,28 @@ backend, скачивает исходное фото (JPEG/PNG), генерир
 
 | Метод | Путь | Тело | Ответ |
 |---|---|---|---|
-| POST | `/internal/jobs/claim` | — | 200 `{jobId, figureId, attempt, leaseToken, leaseSeconds, sourceUrl}` или 404 |
-| GET | `/internal/jobs/{jobId}/source` | — | байты JPEG/PNG; 409 = lease потерян → задание бросаем |
+| POST | `/internal/jobs/claim` | — | 200 `{jobId, figureId, attempt, leaseToken, leaseSeconds, photos:[{ordinal, sourceUrl}]}` или 404 |
+| GET | `/internal/jobs/{jobId}/source/{ordinal}` | — | байты JPEG/PNG кадра; 409 = lease потерян → задание бросаем; 404 = фото нет → кадр пропускаем |
 | POST | `/internal/jobs/{jobId}/heartbeat` | `{"leaseToken"}` | 200/409; шлём каждые ~15 с потоком |
-| POST | `/internal/jobs/{jobId}/complete` | multipart: файл `model` (GLB), поля `leaseToken`, `mock` (`"true"/"false"`) | 200; 409 = fencing → не ретраим внутри |
+| POST | `/internal/jobs/{jobId}/complete` | multipart: файл `model` (GLB), поля `leaseToken`, `mock` (`"true"/"false"`), `selectedOrdinal` (int, 1-based) | 200 `{"status":"DONE","selectedOrdinal":N}`; 409 = fencing → не ретраим внутри |
 | POST | `/internal/jobs/{jobId}/fail` | `{"leaseToken", "errorMessage"}` | 200/409 |
+
+Старое поле `sourceUrl` в claim устарело, но поддерживается как фолбэк:
+если `photos` нет (старый backend), воркер качает одно фото `sourceUrl`
+как ordinal 1 и шлёт `selectedOrdinal=1`.
+
+## Мультифото и автовыбор кадра
+
+Задание несёт **до 8 фото**; все оригиналы хранятся в S3 на стороне backend.
+TripoSR — одновьюовая модель: мультифото = выбор **самого резкого кадра**
+и генерация GLB по нему. Воркер скачивает все кадры последовательно,
+`photo_select.py` считает резкость каждого (вариация Лапласиана через
+numpy+PIL — без cv2/scipy), максимум выигрывает; при равенстве — меньший
+ordinal. Сломанный/нечитаемый кадр получает резкость 0.0. 404 или ошибка
+сети одного кадра — WARN и пропуск кадра; если не скачался ни один кадр —
+задание **не** фейлится (lease истечёт, задание вернётся в очередь).
+`complete` передаёт `selectedOrdinal` (1-based) выбранного кадра.
+Mock-режим делает тот же автовыбор кадра и шлёт `mock="true"`.
 
 Правила цикла: 404 claim → сон `WORKER_POLL_SECONDS`; 409 → задание бросаем,
 пишем лог; ошибка `complete` после успешной генерации → **НЕ** fail (lease
@@ -161,6 +180,15 @@ Mock-режим:
 6. Настройка: `worker/setup_macos.sh` создаёт venv, клонирует TripoSR
    (коммит `107cefdc`), скачивает веса, патчит `tsr/models/isosurface.py`
    (skimage-замена torchmcubes, который на macOS не собирается).
+
+Мультифото (ветка feature/multi-photo):
+7. `python3 -m py_compile worker/*.py` — без ошибок (torch не требуется).
+8. `python3 worker/photo_select.py` — самопроверка: резкий кадр выигрывает
+   у размытого, при равенстве — меньший ordinal, сломанные байты — 0.0.
+   Прогнана на системном python3 (numpy 2.0.2) и в venv
+   `~/waifu-worker-macos/venv` (numpy 1.26.4) — OK в обоих.
+9. Юнит-проверка `BackendClient.build_complete_request`: prepared
+   multipart-запрос содержит поле `selectedOrdinal` со значением.
 
 Осталось проверить на целевой машине (Ryzen 7, 32 GB, Docker Compose):
 сборку `FULL_TRIPOSR=1`, загрузку/скачивание весов, реальный инференс и время

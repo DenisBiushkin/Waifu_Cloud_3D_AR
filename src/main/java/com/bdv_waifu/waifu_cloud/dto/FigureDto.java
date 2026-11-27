@@ -12,4 +12,6 @@ public record FigureDto(
 	@Schema(description = "Сгенерирована ли модель в mock-режиме") boolean mock,
 	@Schema(description = "Токен публичной ссылки, если она создана") String shareToken,
 	@Schema(description = "Публичный URL ссылки, если она создана") String shareUrl,
-	@Schema(description = "Время создания, ISO-8601") Instant createdAt) { }
+	@Schema(description = "Время создания, ISO-8601") Instant createdAt,
+	@Schema(description = "Число загруженных фото") int photoCount,
+	@Schema(description = "Порядковый номер выбранного кадра (1-based) или null, пока кадр не выбран") Integer selectedOrdinal) { }

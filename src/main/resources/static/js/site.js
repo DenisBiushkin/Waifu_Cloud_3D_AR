@@ -24,8 +24,9 @@
   const STATUS_LABELS = Object.freeze({ QUEUED: 'В очереди', RUNNING: 'Строим модель', DONE: 'Готово', FAILED: 'Ошибка' });
   const STATUS_CLASSES = Object.freeze({ QUEUED: 'status-queued', RUNNING: 'status-running', DONE: 'status-done', FAILED: 'status-failed' });
 
-  let selectedFile = null;
-  let previewUrl = null;
+  const MAX_PHOTOS = 8;
+  let selectedFiles = [];
+  let previewUrls = [];
   let selectionVersion = 0;
   let toastTimer;
   let modelObjectUrl = null;
@@ -65,72 +66,119 @@
     $('#upload-error').hidden = false;
   }
 
-  function clearPhoto() {
+  function clearPhotos() {
     selectionVersion += 1;
-    selectedFile = null;
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = null;
+    selectedFiles = [];
+    for (const url of previewUrls) URL.revokeObjectURL(url);
+    previewUrls = [];
     input.value = '';
-    $('#selected-photo').removeAttribute('src');
-    preview.hidden = true;
-    dropZone.hidden = false;
-    generate.disabled = true;
+    renderPreviews();
+    updatePhotoCount();
     $('#processing-note').hidden = true;
     $('#upload-error').hidden = true;
   }
 
-  async function selectPhoto(files) {
-    if (!files.length) return;
-    if (files.length !== 1) {
-      showError('Выбери одну фотографию. Остальные можно будет загрузить отдельно.');
-      return;
-    }
-    const file = files[0];
-    const version = ++selectionVersion;
-    $('#upload-error').hidden = true;
-    if (!file.size || file.size > MAX_BYTES) {
-      showError('Нужен непустой файл размером до 10 МБ.');
-      input.value = '';
-      return;
-    }
+  function updatePhotoCount() {
+    const count = selectedFiles.length;
+    $('#photo-count').textContent = `${count}/${MAX_PHOTOS}`;
+    preview.hidden = count === 0;
+    generate.disabled = count === 0;
+  }
+
+  // Проверяет один файл: размер ≤10 МБ, magic-байты JPG/PNG, читаемость и разрешение.
+  // Возвращает { ok:true, url } (objectURL в url освобождает вызывающий) либо { ok:false, message }.
+  async function validatePhoto(file) {
+    if (!file || !file.size) return { ok: false, message: `Пропущен пустой файл «${file ? file.name : ''}».` };
+    if (file.size > MAX_BYTES) return { ok: false, message: `«${file.name}» больше 10 МБ. Выбери файл поменьше.` };
     const signature = new Uint8Array(await file.slice(0, 8).arrayBuffer());
-    if (version !== selectionVersion) return;
     const png = [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => signature[index] === value);
     const jpeg = signature[0] === 255 && signature[1] === 216 && signature[2] === 255;
-    if (!png && !jpeg) {
-      showError('Поддерживаются фотографии JPG и PNG. Выбери файл в одном из этих форматов.');
-      input.value = '';
-      return;
-    }
+    if (!png && !jpeg) return { ok: false, message: `«${file.name}» не JPG или PNG. Поддерживаются только эти форматы.` };
     const candidateUrl = URL.createObjectURL(file);
     const image = new Image();
     image.src = candidateUrl;
     try {
       await image.decode();
-      if (version !== selectionVersion) { URL.revokeObjectURL(candidateUrl); return; }
       if (image.naturalWidth * image.naturalHeight > 40_000_000) {
         URL.revokeObjectURL(candidateUrl);
-        showError('Слишком большое разрешение. Уменьши фотографию до 40 мегапикселей.');
-        input.value = '';
-        return;
+        return { ok: false, message: `«${file.name}» слишком большого разрешения. Уменьши фотографию до 40 мегапикселей.` };
       }
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-      previewUrl = candidateUrl;
-      selectedFile = file;
-      $('#selected-photo').src = candidateUrl;
-      $('#photo-name').textContent = file.name;
-      $('#photo-size').textContent = `${image.naturalWidth} × ${image.naturalHeight} · ${(file.size / 1024 / 1024).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} МБ`;
-      preview.hidden = false;
-      dropZone.hidden = true;
-      generate.disabled = false;
-      $('#processing-note').hidden = true;
-      announce('Фотография выбрана. Она остаётся в браузере.');
+      return { ok: true, url: candidateUrl };
     } catch {
       URL.revokeObjectURL(candidateUrl);
-      if (version !== selectionVersion) return;
-      showError('Не удалось прочитать фотографию. Возможно, файл повреждён.');
-      input.value = '';
+      return { ok: false, message: `Не удалось прочитать «${file.name}». Возможно, файл повреждён.` };
     }
+  }
+
+  function renderPreviews() {
+    const grid = $('#photo-thumbs');
+    grid.textContent = '';
+    const fragment = document.createDocumentFragment();
+    selectedFiles.forEach((file, index) => {
+      const item = document.createElement('li');
+      item.className = 'photo-thumb';
+      const image = document.createElement('img');
+      image.src = previewUrls[index];
+      image.alt = `Миниатюра: ${file.name}`;
+      image.title = file.name;
+      const name = document.createElement('span');
+      name.className = 'photo-thumb-name';
+      name.textContent = file.name;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'icon-button photo-remove';
+      remove.setAttribute('aria-label', `Удалить «${file.name}» из набора`);
+      remove.innerHTML = '<svg><use href="#i-close"/></svg>';
+      remove.addEventListener('click', () => removePhoto(index));
+      item.append(image, name, remove);
+      fragment.append(item);
+    });
+    grid.append(fragment);
+  }
+
+  function removePhoto(index) {
+    selectionVersion += 1;
+    const file = selectedFiles.splice(index, 1)[0];
+    const url = previewUrls.splice(index, 1)[0];
+    if (url) URL.revokeObjectURL(url);
+    renderPreviews();
+    updatePhotoCount();
+    announce(file ? `«${file.name}» удалена из набора.` : 'Фотография удалена из набора.');
+  }
+
+  // Добавляет выбранные (пикер или drag&drop) файлы к набору: лимит 8, проверка каждого.
+  async function addPhotos(files) {
+    const incoming = Array.from(files || []);
+    if (!incoming.length) return;
+    input.value = '';
+    $('#upload-error').hidden = true;
+    const version = ++selectionVersion;
+    const room = MAX_PHOTOS - selectedFiles.length;
+    if (room <= 0) {
+      showError(`В наборе уже максимум — ${MAX_PHOTOS} фото. Удали лишнее, чтобы добавить новые.`);
+      return;
+    }
+    let limitMessage = '';
+    if (incoming.length > room) limitMessage = `Можно выбрать не больше ${MAX_PHOTOS} фото. Добавлены первые ${room}.`;
+    let added = 0;
+    let firstError = '';
+    for (const file of incoming.slice(0, room)) {
+      if (version !== selectionVersion) return;
+      const result = await validatePhoto(file);
+      if (version !== selectionVersion) {
+        if (result.ok) URL.revokeObjectURL(result.url);
+        return;
+      }
+      if (!result.ok) { if (!firstError) firstError = result.message; continue; }
+      selectedFiles.push(file);
+      previewUrls.push(result.url);
+      added += 1;
+    }
+    renderPreviews();
+    updatePhotoCount();
+    if (firstError) showError(firstError);
+    else if (limitMessage) showError(limitMessage);
+    else if (added > 0) announce(selectedFiles.length >= MAX_PHOTOS ? `В наборе максимум — ${MAX_PHOTOS} фото.` : `Добавлено фото: ${added}. Всего в наборе: ${selectedFiles.length}.`);
   }
 
   // ---------- Авторизованный API (хелперы живут в auth.js) ----------
@@ -174,18 +222,30 @@
     $('#job-error').hidden = true;
     const detail = $('#job-detail');
     const progress = $('#job-progress');
+    const frame = $('#job-frame');
+    const photoCount = job && Number.isInteger(job.photoCount) && job.photoCount > 0 ? job.photoCount : null;
     if (status === 'QUEUED') {
-      detail.textContent = job.attempt ? `Фото принято. Ждём свободный воркер · попытка ${job.attempt}` : 'Фото принято. Ждём свободный воркер…';
+      const accepted = photoCount ? `Принято фото: ${photoCount}.` : 'Фото принято.';
+      detail.textContent = job.attempt ? `${accepted} Ждём свободный воркер · попытка ${job.attempt}` : `${accepted} Ждём свободный воркер…`;
       progress.hidden = false;
+      frame.hidden = true;
     } else if (status === 'RUNNING') {
       detail.textContent = job.attempt ? `Модель строится · попытка ${job.attempt}` : 'Модель строится. Обычно это занимает пару минут.';
       progress.hidden = false;
+      frame.hidden = true;
     } else if (status === 'DONE') {
       detail.textContent = 'Модель готова! Загружаем её в просмотрщик…';
       progress.hidden = true;
+      if (job.selectedOrdinal != null && Number.isInteger(job.selectedOrdinal)) {
+        frame.textContent = photoCount ? `Кадр ${job.selectedOrdinal} из ${photoCount} использован для генерации` : `Кадр ${job.selectedOrdinal} использован для генерации`;
+        frame.hidden = false;
+      } else {
+        frame.hidden = true;
+      }
     } else {
       detail.textContent = 'Обработка завершилась с ошибкой.';
       progress.hidden = true;
+      frame.hidden = true;
     }
     setJobVisible(true);
   }
@@ -194,6 +254,7 @@
     $('#job-badge').textContent = 'Ошибка';
     $('#job-badge').className = 'job-badge status-badge status-failed';
     $('#job-detail').textContent = '';
+    $('#job-frame').hidden = true;
     $('#job-progress').hidden = true;
     $('#job-error').textContent = message;
     $('#job-error').hidden = false;
@@ -203,26 +264,26 @@
   // ---------- Загрузка фото и опрос статуса ----------
 
   async function uploadFigure() {
-    if (!selectedFile) return;
+    if (!selectedFiles.length) return;
     generate.disabled = true;
     $('#upload-error').hidden = true;
     $('#processing-note').hidden = false;
     setJobVisible(false);
     let created;
     try {
-      created = await api().uploadMultipart('/api/figures', selectedFile);
+      created = await api().uploadMultipartMulti('/api/figures', selectedFiles);
     } catch (error) {
       $('#processing-note').hidden = true;
-      generate.disabled = false;
-      showError(error.message || 'Не удалось загрузить фотографию. Попробуй ещё раз.');
+      generate.disabled = selectedFiles.length === 0;
+      showError(error.message || 'Не удалось загрузить фотографии. Попробуй ещё раз.');
       return;
     }
-    clearPhoto();
+    clearPhotos();
     trackedUpload = { figureId: created.figureId, jobId: created.jobId };
-    renderJobStatus({ status: created.status || 'QUEUED', attempt: null, mock: Boolean(created.mock) });
+    renderJobStatus({ status: created.status || 'QUEUED', attempt: null, mock: Boolean(created.mock), photoCount: created.photoCount });
     $('#figure-section').hidden = false;
     try { await refreshFigures(); } catch { /* список обновится позже */ }
-    announce('Фотография отправлена. Статус обработки виден в студии.');
+    announce('Фотографии отправлены. Статус обработки виден в студии.');
     trackJob(created.jobId, created.figureId);
   }
 
@@ -319,6 +380,15 @@
     for (const figure of figures) list.append(buildFigureItem(figure));
   }
 
+  function figurePhotosText(figure) {
+    if (!figure || !Number.isInteger(figure.photoCount) || figure.photoCount <= 0) return '';
+    let text = `${figure.photoCount} фото`;
+    if (figure.status === 'DONE' && figure.selectedOrdinal != null && Number.isInteger(figure.selectedOrdinal)) {
+      text += ` · кадр ${figure.selectedOrdinal}/${figure.photoCount}`;
+    }
+    return text;
+  }
+
   function buildFigureItem(figure) {
     const li = document.createElement('li');
     li.className = 'figure-item';
@@ -370,7 +440,15 @@
     });
     actions.append(open, share);
 
-    li.append(head, row, actions);
+    li.append(head, row);
+    const photos = figurePhotosText(figure);
+    if (photos) {
+      const meta = document.createElement('div');
+      meta.className = 'figure-item-photos';
+      meta.textContent = photos;
+      li.append(meta);
+    }
+    li.append(actions);
     return li;
   }
 
@@ -552,7 +630,7 @@
 
   // ---------- События ----------
 
-  input.addEventListener('change', () => { selectPhoto(input.files).catch(() => showError('Не удалось прочитать файл. Попробуй ещё раз.')); });
+  input.addEventListener('change', () => { addPhotos(input.files).catch(() => showError('Не удалось прочитать файлы. Попробуй ещё раз.')); });
   dropZone.addEventListener('click', () => input.click());
   let dragDepth = 0;
   dropZone.addEventListener('dragenter', (event) => { event.preventDefault(); dragDepth += 1; dropZone.classList.add('dragging'); });
@@ -560,13 +638,13 @@
   dropZone.addEventListener('dragleave', (event) => { event.preventDefault(); dragDepth -= 1; if (dragDepth <= 0) dropZone.classList.remove('dragging'); });
   dropZone.addEventListener('drop', (event) => {
     event.preventDefault(); dragDepth = 0; dropZone.classList.remove('dragging');
-    selectPhoto(event.dataTransfer.files).catch(() => showError('Не удалось прочитать файл. Попробуй ещё раз.'));
+    addPhotos(event.dataTransfer.files).catch(() => showError('Не удалось прочитать файлы. Попробуй ещё раз.'));
   });
   window.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
   window.addEventListener('drop', (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
-  $('#remove-photo').addEventListener('click', () => { clearPhoto(); dropZone.focus(); });
-  generate.addEventListener('click', () => { uploadFigure().catch(() => showError('Не удалось отправить фотографию. Попробуй ещё раз.')); });
-  window.addEventListener('waifu:logout', () => { clearPhoto(); resetOwnerState(); });
+  $('#remove-all-photos').addEventListener('click', () => { clearPhotos(); dropZone.focus(); });
+  generate.addEventListener('click', () => { uploadFigure().catch(() => showError('Не удалось отправить фотографии. Попробуй ещё раз.')); });
+  window.addEventListener('waifu:logout', () => { clearPhotos(); resetOwnerState(); });
   $('#share-button').addEventListener('click', () => openInfo('Это демо-персонаж', 'Луна — готовый пример, а не результат обработки. Загрузи свою фотографию: после готовности появится кнопка «Создать ссылку» с QR-кодом для друга.'));
   $('#dialog-close').addEventListener('click', () => dialog.close());
   $('#dialog-ok').addEventListener('click', () => dialog.close());
@@ -601,7 +679,7 @@
   document.head.append(component);
 
   window.addEventListener('pagehide', () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    for (const url of previewUrls) URL.revokeObjectURL(url);
     if (modelObjectUrl) URL.revokeObjectURL(modelObjectUrl);
   });
 
