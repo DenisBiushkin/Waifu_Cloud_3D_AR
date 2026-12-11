@@ -32,6 +32,13 @@
     const status = panel.querySelector('[data-ar-status]');
     const dimensions = panel.querySelector('[data-ar-dimensions]');
     const guidance = viewer.querySelector('.ar-guidance');
+    const sizePanel = viewer.querySelector('[data-ar-size-panel]');
+    const sizeOutput = sizePanel.querySelector('[data-ar-live-height]');
+    const footprint = sizePanel.querySelector('[data-ar-live-footprint]');
+    const slider = sizePanel.querySelector('[data-ar-live-slider]');
+    const smaller = sizePanel.querySelector('[data-ar-smaller]');
+    const larger = sizePanel.querySelector('[data-ar-larger]');
+    const resetSize = sizePanel.querySelector('[data-ar-reset-size]');
     const android = /Android/i.test(root.navigator.userAgent);
     let loaded = false;
     let busy = false;
@@ -41,7 +48,67 @@
     let restoreRotation = false;
     let capabilityTimer;
     let currentHeight = height(options.initialHeight);
+    let baseSize = null;
+    let liveHeight = currentHeight;
+    let scaleGeneration = 0;
     input.value = currentHeight;
+    // Own scale controls keep the label exact. Native AR pinch doesn't expose
+    // its scale through model-viewer's public API. Public `scale` changes do.
+    viewer.setAttribute('ar-scale', 'fixed');
+
+    const centimetres = (metres) => (metres * 100).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
+
+    function renderSize(size) {
+      if (!size) return;
+      sizeOutput.textContent = `${centimetres(size.y)} см`;
+      footprint.textContent = `Ш ${centimetres(size.x)} · Г ${centimetres(size.z)} см`;
+      dimensions.textContent = `Ш × В × Г: ${centimetres(size.x)} × ${centimetres(size.y)} × ${centimetres(size.z)} см`;
+    }
+
+    function refreshSizeControls() {
+      slider.value = liveHeight;
+      slider.disabled = !session || fixed.checked || !baseSize;
+      smaller.disabled = slider.disabled || liveHeight <= 5;
+      larger.disabled = slider.disabled || liveHeight >= 100;
+      resetSize.disabled = slider.disabled || liveHeight === currentHeight;
+    }
+
+    function resizeInAR(value) {
+      if (!session || fixed.checked || !baseSize) return;
+      const requested = Math.round(Number(value));
+      if (!Number.isFinite(requested)) return;
+      liveHeight = Math.max(5, Math.min(100, requested));
+      const factor = liveHeight / (baseSize.y * 100);
+      const generation = ++scaleGeneration;
+      viewer.scale = `${factor} ${factor} ${factor}`;
+      refreshSizeControls();
+      // Wait for the public scene-graph transform before reporting dimensions.
+      Promise.resolve(viewer.updateComplete).then(() => {
+        if (session && generation === scaleGeneration) renderSize(viewer.getDimensions());
+      });
+    }
+
+    function finishResize() {
+      scaleGeneration += 1;
+      viewer.scale = '1 1 1';
+      if (liveHeight === currentHeight) { renderSize(baseSize); return; }
+      currentHeight = liveHeight;
+      input.value = liveHeight;
+      loading();
+      // Persist through the existing sized URL/QR only after leaving AR.
+      // No model replacement or network request interrupts camera tracking.
+      Promise.resolve(options.heightChanged(liveHeight)).catch(() => {
+        loaded = false; failed = true; refresh();
+      });
+    }
+
+    sizePanel.addEventListener('beforexrselect', (event) => event.preventDefault());
+    sizePanel.addEventListener('pointerdown', (event) => event.stopPropagation());
+    sizePanel.addEventListener('pointerup', (event) => event.stopPropagation());
+    slider.addEventListener('input', () => resizeInAR(slider.value));
+    smaller.addEventListener('click', () => resizeInAR(liveHeight - 1));
+    larger.addEventListener('click', () => resizeInAR(liveHeight + 1));
+    resetSize.addEventListener('click', () => resizeInAR(currentHeight));
 
     function say(message) {
       status.textContent = message;
@@ -79,6 +146,9 @@
     function loading() {
       loaded = false;
       failed = false;
+      scaleGeneration += 1;
+      viewer.scale = '1 1 1';
+      baseSize = null;
       dimensions.textContent = '';
       refresh();
     }
@@ -86,11 +156,10 @@
     viewer.addEventListener('load', () => {
       loaded = true;
       failed = false;
-      const size = viewer.getDimensions?.();
-      if (size) {
-        const format = (number) => (number * 100).toLocaleString('ru-RU', { maximumFractionDigits: 1 });
-        dimensions.textContent = `Ш × В × Г: ${format(size.x)} × ${format(size.y)} × ${format(size.z)} см`;
-      }
+      baseSize = viewer.getDimensions?.();
+      liveHeight = currentHeight;
+      renderSize(baseSize);
+      refreshSizeControls();
       if (root.location.hash === '#ar-unavailable') {
         failed = true;
         say('Google AR не открылся. Обнови Google Play Сервисы для AR и проверь поддержку ARCore на телефоне. Можно повторить запуск в Chrome.');
@@ -102,14 +171,19 @@
     viewer.addEventListener('error', () => { loaded = false; failed = true; refresh(); });
     viewer.addEventListener('ar-status', (event) => {
       const state = event.detail.status;
+      const wasInSession = session;
       session = state === 'session-started' || state === 'object-placed';
       placed = state === 'object-placed';
       input.disabled = session;
       fixed.disabled = session;
-      if (state === 'session-started') say('Медленно подвигай телефон над столом или полкой, затем коснись места для фигурки.');
+      if (state === 'session-started') {
+        liveHeight = currentHeight;
+        renderSize(baseSize);
+        say('Медленно подвигай телефон над столом или полкой, затем коснись места для фигурки.');
+      }
       if (state === 'object-placed') say(fixed.checked
         ? `Фигурка размещена. Высота ${height(input.value)} см. Перетаскивай и поворачивай её пальцами.`
-        : 'Фигурка размещена. Можно перемещать, поворачивать и менять масштаб жестами.');
+        : 'Фигурка размещена. Меняй высоту ползунком или кнопками справа. Перемещай и поворачивай пальцами.');
       if (state === 'failed') {
         failed = true;
         if (restoreRotation) viewer.setAttribute('auto-rotate', '');
@@ -121,6 +195,8 @@
         restoreRotation = false;
         failed = false;
       }
+      refreshSizeControls();
+      if (wasInSession && !session) finishResize();
       refresh();
     });
     viewer.addEventListener('ar-tracking', (event) => {
@@ -147,7 +223,7 @@
     });
     input.addEventListener('input', () => input.setCustomValidity(''));
     fixed.addEventListener('change', () => {
-      viewer.setAttribute('ar-scale', fixed.checked ? 'fixed' : 'auto');
+      refreshSizeControls();
       refresh();
     });
     button.addEventListener('click', async () => {

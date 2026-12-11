@@ -23,13 +23,23 @@ function fixture({ secure = true, publicModel = true, capable = true } = {}) {
   vm.runInNewContext(source, context);
   const viewer = new Element();
   const guidance = new Element();
-  viewer.querySelector = () => guidance;
+  const sizePanel = new Element();
+  const sizeFields = Object.fromEntries(['live-height', 'live-footprint', 'live-slider', 'smaller', 'larger', 'reset-size']
+    .map(name => [`[data-ar-${name}]`, new Element()]));
+  sizePanel.querySelector = name => sizeFields[name];
+  viewer.querySelector = selector => selector === '.ar-guidance' ? guidance : sizePanel;
   viewer.canActivateAR = capable;
-  viewer.getDimensions = () => ({ x: 0.1, y: 0.2, z: 0.08 });
+  viewer.scale = '1 1 1';
+  viewer.updateComplete = Promise.resolve();
+  viewer.getDimensions = () => {
+    const scale = Number(viewer.scale.split(' ')[0]);
+    return { x: 0.1 * scale, y: 0.2 * scale, z: 0.08 * scale };
+  };
   let activations = 0, publications = 0, changedHeight;
   viewer.activateAR = async () => { activations += 1; };
   const fields = Object.fromEntries(['height', 'fixed', 'start', 'native', 'status', 'dimensions']
     .map(name => [`[data-ar-${name}]`, new Element()]));
+  fields['[data-ar-fixed]'].checked = false;
   const panel = { querySelector: name => fields[name] };
   const modelUrl = () => publicModel ? 'https://waifu.example/f/token/model.glb?heightCm=20' : null;
   const options = {
@@ -39,7 +49,8 @@ function fixture({ secure = true, publicModel = true, capable = true } = {}) {
   };
   const controller = context.WaifuAR.mount(viewer, panel, options);
   const field = name => fields[`[data-ar-${name}]`];
-  return { api: context.WaifuAR, viewer, controller, field, guidance,
+  const size = name => sizeFields[`[data-ar-${name}]`];
+  return { api: context.WaifuAR, viewer, controller, field, guidance, sizePanel, size,
     counts: () => ({ activations, publications }), changed: () => changedHeight };
 }
 
@@ -91,7 +102,7 @@ test('tracks searching, placement, loss of tracking and ending the AR session', 
   assert.equal(f.field('height').disabled, true);
   assert.match(f.guidance.textContent, /коснись места/);
   f.viewer.emit('ar-status', { status: 'object-placed' });
-  assert.match(f.field('status').textContent, /Высота 20 см/);
+  assert.match(f.field('status').textContent, /кнопками справа/);
   f.viewer.emit('ar-tracking', { status: 'not-tracking' });
   assert.match(f.guidance.textContent, /потеряла поверхность/);
   f.viewer.emit('ar-tracking', { status: 'tracking' });
@@ -120,7 +131,7 @@ test('validates height before reloading and switches between fixed and free scal
   f.viewer.emit('load');
   f.field('fixed').checked = false;
   f.field('fixed').emit('change');
-  assert.equal(f.viewer.attributes.get('ar-scale'), 'auto');
+  assert.equal(f.viewer.attributes.get('ar-scale'), 'fixed');
   assert.match(f.field('native').href, /resizable=true/);
 });
 
@@ -156,4 +167,66 @@ test('failed browser AR keeps explicit Google AR recovery and restores rotation'
   assert.equal(f.viewer.hasAttribute('auto-rotate'), true);
   assert.equal(f.field('native').hidden, false);
   assert.match(f.field('native').href, /^intent:/);
+});
+
+test('resizes during AR without reloading and updates all dimensions beside the model', async () => {
+  const f = fixture();
+  f.viewer.emit('load');
+  f.viewer.emit('ar-status', { status: 'session-started' });
+  f.viewer.emit('ar-status', { status: 'object-placed' });
+  f.size('live-slider').value = '40';
+  f.size('live-slider').emit('input');
+  await flush();
+  assert.equal(f.viewer.scale, '2 2 2');
+  assert.equal(f.size('live-height').textContent, '40 см');
+  assert.match(f.size('live-footprint').textContent, /Ш 20 · Г 16 см/);
+  assert.equal(f.changed(), undefined, 'camera session must not reload the model');
+  f.size('smaller').emit('click');
+  await flush();
+  assert.equal(f.size('live-height').textContent, '39 см');
+  f.size('larger').emit('click');
+  await flush();
+  assert.equal(f.size('live-height').textContent, '40 см');
+  f.viewer.emit('ar-status', { status: 'not-presenting' });
+  await flush();
+  assert.equal(f.viewer.scale, '1 1 1');
+  assert.equal(f.field('height').value, 40);
+  assert.equal(f.changed(), 40, 'persist to sized URL and QR only after AR ends');
+});
+
+test('size limits, locking, resetting and unchanged exit keep dimensions consistent', async () => {
+  const f = fixture();
+  f.viewer.emit('load');
+  f.viewer.emit('ar-status', { status: 'session-started' });
+  f.size('live-slider').value = '200';
+  f.size('live-slider').emit('input');
+  await flush();
+  assert.equal(f.size('live-height').textContent, '100 см');
+  assert.equal(f.size('larger').disabled, true);
+  f.field('fixed').checked = true;
+  f.field('fixed').emit('change');
+  f.size('smaller').emit('click');
+  await flush();
+  assert.equal(f.size('live-height').textContent, '100 см');
+  assert.equal(f.size('live-slider').disabled, true);
+  f.field('fixed').checked = false;
+  f.field('fixed').emit('change');
+  f.size('live-slider').value = '1';
+  f.size('live-slider').emit('input');
+  await flush();
+  assert.equal(f.size('smaller').disabled, true);
+  assert.equal(f.size('live-height').textContent, '5 см');
+  f.size('reset-size').emit('click');
+  await flush();
+  assert.equal(f.size('live-height').textContent, '20 см');
+  assert.equal(f.size('reset-size').disabled, true);
+  f.viewer.emit('ar-status', { status: 'not-presenting' });
+  assert.equal(f.changed(), undefined);
+});
+
+test('XR touch on size controls does not place or move the model', () => {
+  const f = fixture();
+  const event = new Event('beforexrselect', { cancelable: true });
+  f.sizePanel.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
 });
