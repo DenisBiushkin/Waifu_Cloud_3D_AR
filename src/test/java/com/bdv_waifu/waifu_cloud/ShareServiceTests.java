@@ -104,6 +104,19 @@ class ShareServiceTests {
 	}
 
 	@Test
+	void qrPreservesTheChosenHeightAndUsesASeparateCacheEntry() throws Exception {
+		when(shares.findByToken("sized-token")).thenReturn(Optional.of(link("sized-token")));
+		when(figures.findById(FIGURE_ID)).thenReturn(Optional.of(readyFigure));
+		byte[] qr = service.qrPng("sized-token", 35);
+		var image = ImageIO.read(new ByteArrayInputStream(qr));
+		var bitmap = new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(image)));
+		assertEquals("http://localhost:8080/f/sized-token?heightCm=35", new MultiFormatReader().decode(bitmap).getText());
+		assertFalse(java.util.Arrays.equals(qr, service.qrPng("sized-token", 20)));
+		assertThrows(com.bdv_waifu.waifu_cloud.exception.BadRequestException.class,
+			() -> service.qrPng("sized-token", 0));
+	}
+
+	@Test
 	void qrPngRefusesUnknownToken() {
 		when(shares.findByToken("missing")).thenReturn(Optional.empty());
 		assertThrows(NotFoundException.class, () -> service.qrPng("missing"));

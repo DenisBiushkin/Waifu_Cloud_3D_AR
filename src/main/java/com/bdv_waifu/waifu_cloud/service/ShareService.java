@@ -70,10 +70,15 @@ public class ShareService {
 	}
 
 	public byte[] qrPng(String token) {
+		return qrPng(token, null);
+	}
+
+	public byte[] qrPng(String token, Integer heightCm) {
 		ShareViewDomain view = resolve(token);
 		String base = publicUrls.baseUrl();
-		return qrCache.computeIfAbsent(base + "|" + view.token(),
-			key -> renderQr(base + "/f/" + view.token()));
+		String suffix = heightCm == null ? "" : "?heightCm=" + ArModelService.heightCm(heightCm.toString());
+		return qrCache.computeIfAbsent(base + "|" + view.token() + suffix,
+			key -> renderQr(base + "/f/" + view.token() + suffix));
 	}
 
 	public StoredObjectDomain openModel(String token) {

@@ -747,45 +747,6 @@ h2 {
   z-index:2
 }
 
-.viewer-actions {
-  position:absolute;
-  left:12px;
-  bottom:12px;
-  z-index:2;
-  max-width:46%
-}
-
-.viewer-actions .viewer-cam {
-  width:100%;
-  white-space:nowrap;
-  overflow:hidden;
-  text-overflow:ellipsis
-}
-
-.model-stage video.camera-feed {
-  position:absolute;
-  inset:0;
-  width:100%;
-  height:100%;
-  object-fit:cover;
-  z-index:0;
-  pointer-events:none
-}
-
-.model-stage.camera-mode {
-  background:#000
-}
-
-.model-stage.camera-mode .stage-grid,
-.model-stage.camera-mode .model-label,
-.model-stage.camera-mode .stage-spark {
-  visibility:hidden
-}
-
-.model-stage.camera-mode model-viewer {
-  z-index:1
-}
-
 .icon-button {
   display:grid;
   place-items:center;
@@ -2493,4 +2454,28 @@ dialog .button {
   .quality-hint {
     font-size:12px
   }
+}
+
+/* Shelf/table AR controls */
+.ar-panel { padding:20px; }
+.ar-panel h3 { margin:0 0 16px; font-size:18px; color:#4e3e68; }
+.ar-size-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.ar-size-row label, .ar-size-lock { font-size:14px; color:#635473; }
+.ar-size-row input { width:88px; padding:9px 10px; border:1px solid #d6c6e8; border-radius:10px; font:inherit; color:#49355f; background:#fff; }
+.ar-size-row input:focus-visible { outline:3px solid #d8c5f3; outline-offset:2px; }
+.ar-dimensions { min-height:20px; margin:10px 0; font-size:13px; color:#756287; font-variant-numeric:tabular-nums; }
+.ar-size-lock { display:flex; align-items:center; gap:8px; line-height:1.5; }
+.ar-size-lock input { width:18px; height:18px; accent-color:#8c6bc3; }
+.ar-buttons { display:flex; flex-wrap:wrap; gap:10px; margin:18px 0 12px; }
+.ar-buttons .button { min-height:48px; text-align:center; white-space:normal; }
+.ar-status { margin:0; color:#635473; font-size:14px; line-height:1.6; }
+.ar-note { margin:12px 0 0; color:#897996; font-size:12px; line-height:1.6; }
+.ar-guidance { display:none; position:absolute; left:16px; right:16px; bottom:calc(24px + env(safe-area-inset-bottom)); max-width:440px; margin:auto; padding:14px 18px; border-radius:14px; background:#fffef5ee; color:#352547; text-align:center; font-size:15px; line-height:1.5; pointer-events:none; }
+model-viewer[ar-status="session-started"] .ar-guidance,
+model-viewer[ar-status="object-placed"] .ar-guidance { display:block; }
+@media (max-width:600px) {
+  .ar-panel { padding:18px 14px; }
+  .ar-buttons { flex-direction:column; }
+  .ar-buttons .button { width:100%; }
+  .ar-size-row { gap:10px; }
 }
