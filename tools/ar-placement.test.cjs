@@ -135,3 +135,25 @@ test('unsupported XR offers native Google AR; insecure pages do not start a came
   assert.equal(insecure.field('native').hidden, true);
   assert.match(insecure.field('status').textContent, /HTTPS/);
 });
+
+test('primary AR button does not silently launch Scene Viewer', () => {
+  const html = fs.readFileSync(require('node:path').join(__dirname, '../src/main/resources/templates/index.html'), 'utf8');
+  for (const id of ['guest-viewer', 'figure-viewer']) {
+    const tag = html.match(new RegExp(`<model-viewer id="${id}"[^>]*>`))?.[0];
+    assert.ok(tag, id);
+    assert.match(tag, /ar-modes="webxr quick-look"/);
+  }
+});
+
+test('failed browser AR keeps explicit Google AR recovery and restores rotation', async () => {
+  const f = fixture();
+  f.viewer.setAttribute('auto-rotate', '');
+  f.viewer.activateAR = async () => { throw new Error('XR session rejected'); };
+  f.viewer.emit('load');
+  f.field('start').emit('click');
+  await flush();
+  assert.match(f.field('status').textContent, /Не удалось открыть AR/);
+  assert.equal(f.viewer.hasAttribute('auto-rotate'), true);
+  assert.equal(f.field('native').hidden, false);
+  assert.match(f.field('native').href, /^intent:/);
+});
