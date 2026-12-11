@@ -346,6 +346,27 @@ share/QR/страница 200).
 - Вход в аккаунт через туннель не работает (Keycloak на localhost); гостевые
   share-ссылки и AR — работают без логина.
 
+### AR по QR — 11.12.2026 (вторая половина дня)
+
+- Гостевой URL `/f/{token}` терял CSS/JS: в шаблоне были относительные пути
+  `css/site.css` и т.п., которые от `/f/...` резолвились как `/f/css/...`
+  (404) — страница открывалась «лысой», кнопка AR не появлялась. Все ссылки
+  на статику в `index.html` переведены на абсолютные `/css`, `/js`, `/assets`.
+- `index.html`: `ar-scale="auto"` на `#guest-viewer` и `#figure-viewer`.
+- `site.js` (`wireStageControls`): при `load` без AR-поддержки — подсказка
+  «открой в Chrome/Safari на телефоне»; MutationObserver на `ar-status`
+  показывает вторую подсказку при `failed`.
+- `worker/triposr_model.py` → `_bake_flat_texture(mesh)`: запекание vertex
+  colors в RGBA-текстуру per-face UV-атласом (numpy+PIL+trimesh, chunked;
+  без moderngl/xatlas — их нет на macOS). `_export_glb` пробует запечь,
+  при сбое падает на vertex colors. Проверено: 512 GLB 57 185 812 Б,
+  431k граней → атлас 658×658 (4096 px) за 2,9 c; в GLB материал
+  `pbrMetallicRoughness.baseColorTexture`, `TEXCOORD_0`, 1 295 466 вершин.
+  В model-viewer материал и текстура загружаются (`loaded`, 1 material,
+  baseColorTexture). Smoke 512: PASS, job `984691de`.
+- QR/AR на физическом телефоне проверить владельцу: Safari (iOS Quick Look)
+  или Chrome (Android Scene Viewer); модель в AR ~1 м ростом, масштаб — жестом.
+
 ## Исправление запуска worker — 28.11.2026
 
 Диагностика: Docker worker циклически падал на `import memory_info`.

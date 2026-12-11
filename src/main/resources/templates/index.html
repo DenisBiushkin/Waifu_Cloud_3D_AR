@@ -6,10 +6,10 @@
   <meta name="theme-color" content="#f7f7fc">
   <meta name="description" content="Преврати фотографию любимой фигурки в 3D-модель и посмотри на неё в дополненной реальности.">
   <title>Waifu Cloud — твоя фигурка, новое измерение</title>
-  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/site.css">
-  <script defer src="js/site.js"></script>
-  <script type="module" src="js/auth.js"></script>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/site.css">
+  <script defer src="/js/site.js"></script>
+  <script type="module" src="/js/auth.js"></script>
   <script th:inline="javascript">
     /*<![CDATA[*/
     // Гостевой режим: сервер передаёт shareToken в модель шаблона (согласовано с backend).
@@ -57,7 +57,7 @@
       <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
       <span class="decor-star star-one">✧</span><span class="decor-star star-two">✦</span><span class="decor-star star-three">✧</span>
       <span class="floating-label label-top"><svg><use href="#i-cube"/></svg> Маленькая фигурка.<br><strong>Большое волшебство.</strong></span>
-      <img class="hero-figure" src="assets/luna.webp" alt="Луна — фигурка с лавандовыми волосами, кошачьими ушками и белым платьем" width="700" height="700" fetchpriority="high">
+      <img class="hero-figure" src="/assets/luna.webp" alt="Луна — фигурка с лавандовыми волосами, кошачьими ушками и белым платьем" width="700" height="700" fetchpriority="high">
       <span class="floating-label label-bottom"><span class="mint-icon"><svg><use href="#i-check"/></svg></span><span>Знакомься, Луна<span class="label-caption">Демонстрационная 3D-модель</span></span></span>
     </div>
   </section>
@@ -72,7 +72,7 @@
       <div class="card guest-card">
         <div class="model-stage guest-stage" id="guest-stage">
           <div class="stage-grid"></div><span class="model-label">3D-МОДЕЛЬ</span><span class="stage-spark">✧</span>
-          <model-viewer id="guest-viewer" alt="Интерактивная 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr scene-viewer quick-look"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
+          <model-viewer id="guest-viewer" alt="Интерактивная 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr scene-viewer quick-look" ar-scale="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
           <div class="viewer-tools"><button class="icon-button" id="guest-rotate" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="guest-expand" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
           <span class="stage-instruction" id="guest-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
         </div>
@@ -137,7 +137,7 @@
         <div class="result-heading"><div class="card-heading"><span class="section-icon"><svg><use href="#i-cube"/></svg></span><div><h3 id="result-title">Твоя фигурка в новом измерении</h3><p id="result-subtitle">Место для маленького чуда</p></div></div><span class="demo-badge">ДЕМО</span></div>
         <div class="model-stage" id="model-stage">
           <div class="stage-grid"></div><span class="model-label">ЛУНА / LUNA</span><span class="stage-spark">✧</span>
-          <model-viewer id="demo-viewer" src="assets/luna.glb" poster="assets/luna.webp" alt="Интерактивная 3D-фигурка Луна" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
+          <model-viewer id="demo-viewer" src="/assets/luna.glb" poster="/assets/luna.webp" alt="Интерактивная 3D-фигурка Луна" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
           <div class="viewer-tools"><button class="icon-button" id="rotate-button" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="expand-button" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
           <span class="stage-instruction" id="viewer-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
         </div>
@@ -157,7 +157,7 @@
         </div>
         <div class="model-stage figure-stage" id="figure-stage">
           <div class="stage-grid"></div><span class="model-label" id="figure-label">ТВОЯ ФИГУРКА</span><span class="stage-spark">✧</span>
-          <model-viewer id="figure-viewer" alt="Твоя 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr scene-viewer quick-look"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
+          <model-viewer id="figure-viewer" alt="Твоя 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr scene-viewer quick-look" ar-scale="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
           <div class="viewer-tools"><button class="icon-button" id="figure-rotate" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="figure-expand" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
           <span class="stage-instruction" id="figure-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
         </div>
