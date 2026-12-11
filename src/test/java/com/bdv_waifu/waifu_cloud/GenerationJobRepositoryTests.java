@@ -7,6 +7,7 @@ import com.bdv_waifu.waifu_cloud.entity.UserEntity;
 import com.bdv_waifu.waifu_cloud.repository.FigureRepository;
 import com.bdv_waifu.waifu_cloud.repository.GenerationJobRepository;
 import com.bdv_waifu.waifu_cloud.repository.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -31,6 +32,13 @@ class GenerationJobRepositoryTests {
 	@Autowired GenerationJobRepository jobs;
 	@Autowired FigureRepository figures;
 	@Autowired UserRepository users;
+
+	@BeforeEach
+	void clearQueue() {
+		// Other Spring tests may leave QUEUED jobs in the shared H2 context;
+		// the queue primitives below must start from an empty queue.
+		jobs.deleteAll();
+	}
 
 	@Test
 	void claimAtomicallyPicksOldestQueuedJobsAndLeavesThemRunning() {

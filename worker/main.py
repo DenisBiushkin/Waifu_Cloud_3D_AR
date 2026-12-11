@@ -33,6 +33,10 @@ quality из claim маппится в разрешение реконструк
 - POST /internal/jobs/{id}/fail {"leaseToken", "errorMessage"} -> 200 | 409
 
 409 = lease потерян/фенсинг: задание бросаем, внутри не ретраим.
+complete ретраится при транзиентных ошибках (сеть, HTTP 5xx/429/401): до 6
+попыток с паузой 5 с; прочие 4xx (400/413 и т.п.) не ретраятся. Если
+complete так и не доставлен, fail не отправляется — задание вернётся в
+очередь по истечении lease.
 
 Секреты и токены никогда не логируются — только факты и длины.
 """
@@ -57,8 +61,8 @@ DEFAULTS = {
     "WORKER_CLIENT_ID": "waifu-worker",
     "WORKER_CLIENT_SECRET": "",
     "WORKER_MOCK": "1",
-    "WORKER_LEASE_SECONDS": "60",
-    "WORKER_HEARTBEAT_SECONDS": "15",
+    "WORKER_LEASE_SECONDS": "600",
+    "WORKER_HEARTBEAT_SECONDS": "30",
     "WORKER_POLL_SECONDS": "2",
     "WEIGHTS_DIR": "/weights",
     "WORKER_DOWNLOAD_WEIGHTS": "0",
@@ -79,6 +83,12 @@ MIN_RESOLUTION = 128
 # пресеты гард не понижает: пользователь выбрал их явно, а UI предупреждает
 # про max на 16 ГБ.
 MEMORY_BUDGET_FACTOR = 0.9
+
+# complete: до 6 попыток с паузой 5 с. Транзиентные ошибки: сеть, HTTP 5xx,
+# 429 и 401 (после 401 токен сбрасывается и запрашивается заново). Прочие
+# 4xx (400/413 и т.п.) не ретраятся.
+COMPLETE_MAX_ATTEMPTS = 6
+COMPLETE_RETRY_PAUSE_SECONDS = 5
 
 LOG_LEVELS = ("INFO", "WARN")
 
@@ -267,6 +277,10 @@ class WorkerApiError(Exception):
     """Ошибка обращения к внутреннему API (сеть или неожиданный статус)."""
 
 
+class WorkerApiTransientError(WorkerApiError):
+    """Временная ошибка API (сеть, HTTP 5xx/429/401) — имеет смысл повторить."""
+
+
 class LeaseLostError(Exception):
     """HTTP 409: lease потерян или задание у другого воркера. Задание бросаем."""
 
@@ -398,6 +412,11 @@ class BackendClient:
             )
         if response.status_code == 404:
             return None
+        if response.status_code == 401:
+            self.tokens.invalidate()
+            raise WorkerApiError(
+                "source: HTTP 401 — токен не принят, обновлю при следующей попытке"
+            )
         if response.status_code != 200:
             raise WorkerApiError("source: HTTP %s" % response.status_code)
         return response.content
@@ -422,6 +441,11 @@ class BackendClient:
             return True
         if response.status_code == 409:
             return False
+        if response.status_code == 401:
+            self.tokens.invalidate()
+            raise WorkerApiError(
+                "heartbeat: HTTP 401 — токен не принят, обновлю при следующей попытке"
+            )
         raise WorkerApiError("heartbeat: HTTP %s" % response.status_code)
 
     def build_complete_request(self, job_id, lease_token, glb_bytes, is_mock,
@@ -448,7 +472,9 @@ class BackendClient:
         try:
             response = requests.Session().send(prepared, timeout=600)
         except requests.RequestException as error:
-            raise WorkerApiError("complete: сеть: %s" % type(error).__name__) from error
+            raise WorkerApiTransientError(
+                "complete: сеть: %s" % type(error).__name__
+            ) from error
         if response.status_code == 200:
             try:
                 payload = response.json()
@@ -462,6 +488,15 @@ class BackendClient:
             return True
         if response.status_code == 409:
             return False
+        if response.status_code == 401:
+            self.tokens.invalidate()
+            raise WorkerApiTransientError(
+                "complete: HTTP 401 — токен не принят, обновлю при следующей попытке"
+            )
+        if response.status_code == 429 or response.status_code >= 500:
+            raise WorkerApiTransientError(
+                "complete: HTTP %s" % response.status_code
+            )
         raise WorkerApiError("complete: HTTP %s" % response.status_code)
 
     def fail(self, job_id, lease_token, message):
@@ -478,6 +513,11 @@ class BackendClient:
             return True
         if response.status_code == 409:
             return False
+        if response.status_code == 401:
+            self.tokens.invalidate()
+            raise WorkerApiError(
+                "fail: HTTP 401 — токен не принят, обновлю при следующей попытке"
+            )
         raise WorkerApiError("fail: HTTP %s" % response.status_code)
 
 
@@ -663,6 +703,67 @@ class Worker:
                      % (job_id, ordinal, len(data)))
         return downloaded
 
+    def _wait_retry_pause(self, heartbeat, job_id):
+        """Пауза перед повтором complete; True — прервана стопом/потерей lease."""
+        deadline = time.time() + COMPLETE_RETRY_PAUSE_SECONDS
+        while True:
+            if self.stop_event.is_set():
+                log_warn("job %s: стоп-сигнал, complete не повторяю" % job_id)
+                return True
+            if heartbeat.lost_event.is_set():
+                log_warn("job %s: lease потерян, complete не повторяю" % job_id)
+                return True
+            remaining = deadline - time.time()
+            if remaining <= 0:
+                return False
+            # Короткие срезы: потеря lease посреди паузы прерывает ожидание.
+            if self.stop_event.wait(min(0.5, remaining)):
+                log_warn("job %s: стоп-сигнал, complete не повторяю" % job_id)
+                return True
+
+    def _complete_with_retry(self, heartbeat, job_id, lease_token, glb_bytes,
+                             is_mock, selected_ordinal):
+        """complete с ретраями транзиентных ошибок (до COMPLETE_MAX_ATTEMPTS).
+
+        Транзиентные ошибки (сеть, HTTP 5xx/429/401) повторяются с паузой
+        COMPLETE_RETRY_PAUSE_SECONDS; 401 сбрасывает токен в BackendClient,
+        и следующий запрос идёт с новым. Прочие 4xx (400/413 и т.п.) не
+        повторяются. Цикл прерывается стоп-сигналом или потерей lease.
+        fail() здесь не вызывается: задание вернётся в очередь по lease.
+
+        Возвращает True — 200, False — 409 (fencing), None — не доставлено
+        (попытки исчерпаны, нетранзиентная ошибка или прерывание).
+        """
+        for attempt in range(1, COMPLETE_MAX_ATTEMPTS + 1):
+            if self.stop_event.is_set():
+                log_warn("job %s: стоп-сигнал, complete не отправляю" % job_id)
+                return None
+            if heartbeat.lost_event.is_set():
+                log_warn("job %s: lease потерян, complete не отправляю" % job_id)
+                return None
+            try:
+                return self.client.complete(
+                    job_id, lease_token, glb_bytes, is_mock, selected_ordinal
+                )
+            except WorkerApiTransientError as error:
+                if attempt >= COMPLETE_MAX_ATTEMPTS:
+                    log_warn("job %s: complete не удался после %s попыток (%s); "
+                             "fail не отправляю — задание вернётся в очередь "
+                             "по lease" % (job_id, attempt, error))
+                    return None
+                log_warn("job %s: complete попытка %s/%s не удалась (%s); "
+                         "повтор через %ss" % (
+                             job_id, attempt, COMPLETE_MAX_ATTEMPTS, error,
+                             COMPLETE_RETRY_PAUSE_SECONDS))
+                if self._wait_retry_pause(heartbeat, job_id):
+                    return None
+            except WorkerApiError as error:
+                log_warn("job %s: complete не удался, повтор не поможет (%s); "
+                         "fail не отправляю — задание вернётся в очередь "
+                         "по lease" % (job_id, error))
+                return None
+        return None
+
     def process_job(self, job):
         """Обработка одного задания с heartbeat-потоком. Блокирующая."""
         config = self.config
@@ -715,15 +816,11 @@ class Worker:
                 log_warn("job %s: lease потерян во время обработки, complete не отправляю"
                          % job_id)
                 return
-            try:
-                delivered = self.client.complete(
-                    job_id, lease_token, glb_bytes, is_mock, selected_ordinal
-                )
-            except WorkerApiError as error:
-                # Генерация успешна, complete не прошёл: НЕ fail — lease истечёт
-                # на backend и задание вернётся в очередь.
-                log_warn("job %s: complete не удался (%s); задание вернётся в очередь "
-                         "по lease" % (job_id, error))
+            delivered = self._complete_with_retry(
+                heartbeat, job_id, lease_token, glb_bytes, is_mock,
+                selected_ordinal,
+            )
+            if delivered is None:
                 return
             if not delivered:
                 log_warn("job %s: complete 409 (fencing) — lease просрочен или задание "
