@@ -73,7 +73,13 @@
       <div class="card guest-card">
         <div class="model-stage guest-stage" id="guest-stage">
           <div class="stage-grid"></div><span class="model-label">3D-МОДЕЛЬ</span><span class="stage-spark">✧</span>
-          <model-viewer id="guest-viewer" alt="Интерактивная 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr quick-look" ar-placement="floor" ar-scale="fixed" xr-environment touch-action="pan-y"><span slot="ar-button" hidden></span><div class="ar-guidance" aria-live="polite">Наведи камеру на стол или полку и медленно подвигай телефон.</div></model-viewer>
+          <model-viewer id="guest-viewer" alt="Интерактивная 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr quick-look" ar-placement="floor" ar-scale="fixed" xr-environment touch-action="pan-y"><span slot="ar-button" hidden></span><div class="ar-guidance" aria-live="polite">Наведи камеру на стол или полку и медленно подвигай телефон.</div><aside class="ar-size-panel" data-ar-size-panel aria-label="Размер фигурки в AR">
+            <span class="ar-size-caption">Высота</span><output class="ar-live-height" data-ar-live-height>20 см</output>
+            <span class="ar-live-footprint" data-ar-live-footprint></span>
+            <div class="ar-size-buttons"><button type="button" data-ar-smaller aria-label="Уменьшить высоту на 1 сантиметр">−</button><button type="button" data-ar-larger aria-label="Увеличить высоту на 1 сантиметр">+</button></div>
+            <input data-ar-live-slider type="range" min="5" max="100" step="1" value="20" aria-label="Высота фигурки в AR, сантиметры">
+            <button type="button" class="ar-reset-size" data-ar-reset-size>Исходный размер</button>
+          </aside></model-viewer>
           <div class="viewer-tools"><button class="icon-button" id="guest-rotate" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="guest-expand" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
           <span class="stage-instruction" id="guest-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
         </div>
@@ -81,7 +87,7 @@
           <h3 id="guest-ar-title">Примерить на столе или полке</h3>
           <div class="ar-size-row"><label for="guest-ar-height">Высота для примерки, см</label><input id="guest-ar-height" data-ar-height type="number" min="5" max="100" step="1" value="20" inputmode="numeric"></div>
           <p class="ar-dimensions" data-ar-dimensions></p>
-          <label class="ar-size-lock"><input data-ar-fixed type="checkbox" checked> Сохранять выбранный размер в AR</label>
+          <label class="ar-size-lock"><input data-ar-fixed type="checkbox"> Зафиксировать размер в AR</label>
           <div class="ar-buttons"><button class="button button-primary" data-ar-start type="button" disabled>Поставить на стол или полку</button><a class="button button-white" data-ar-native hidden>Открыть в Google AR</a></div>
           <p class="ar-status" data-ar-status role="status">Загружаем 3D-модель…</p>
           <p class="ar-note">Высоту выбираешь ты — по фотографии реальный размер неизвестен. Для примерки открой ссылку в Chrome на Android с поддержкой ARCore.</p>
@@ -167,7 +173,13 @@
         </div>
         <div class="model-stage figure-stage" id="figure-stage">
           <div class="stage-grid"></div><span class="model-label" id="figure-label">ТВОЯ ФИГУРКА</span><span class="stage-spark">✧</span>
-          <model-viewer id="figure-viewer" alt="Твоя 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr quick-look" ar-placement="floor" ar-scale="fixed" xr-environment touch-action="pan-y"><span slot="ar-button" hidden></span><div class="ar-guidance" aria-live="polite">Наведи камеру на стол или полку и медленно подвигай телефон.</div></model-viewer>
+          <model-viewer id="figure-viewer" alt="Твоя 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr quick-look" ar-placement="floor" ar-scale="fixed" xr-environment touch-action="pan-y"><span slot="ar-button" hidden></span><div class="ar-guidance" aria-live="polite">Наведи камеру на стол или полку и медленно подвигай телефон.</div><aside class="ar-size-panel" data-ar-size-panel aria-label="Размер фигурки в AR">
+            <span class="ar-size-caption">Высота</span><output class="ar-live-height" data-ar-live-height>20 см</output>
+            <span class="ar-live-footprint" data-ar-live-footprint></span>
+            <div class="ar-size-buttons"><button type="button" data-ar-smaller aria-label="Уменьшить высоту на 1 сантиметр">−</button><button type="button" data-ar-larger aria-label="Увеличить высоту на 1 сантиметр">+</button></div>
+            <input data-ar-live-slider type="range" min="5" max="100" step="1" value="20" aria-label="Высота фигурки в AR, сантиметры">
+            <button type="button" class="ar-reset-size" data-ar-reset-size>Исходный размер</button>
+          </aside></model-viewer>
           <div class="viewer-tools"><button class="icon-button" id="figure-rotate" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="figure-expand" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
           <span class="stage-instruction" id="figure-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
         </div>
@@ -175,7 +187,7 @@
           <h3 id="figure-ar-title">Примерить на столе или полке</h3>
           <div class="ar-size-row"><label for="figure-ar-height">Высота для примерки, см</label><input id="figure-ar-height" data-ar-height type="number" min="5" max="100" step="1" value="20" inputmode="numeric"></div>
           <p class="ar-dimensions" data-ar-dimensions></p>
-          <label class="ar-size-lock"><input data-ar-fixed type="checkbox" checked> Сохранять выбранный размер в AR</label>
+          <label class="ar-size-lock"><input data-ar-fixed type="checkbox"> Зафиксировать размер в AR</label>
           <div class="ar-buttons"><button class="button button-primary" data-ar-start type="button" disabled>Создать ссылку для примерки</button><a class="button button-white" data-ar-native hidden>Открыть в Google AR</a></div>
           <p class="ar-status" data-ar-status role="status">Загружаем 3D-модель…</p>
           <p class="ar-note">Высоту выбираешь ты — по фотографии реальный размер неизвестен. QR-код сохранит выбранную высоту для просмотра на телефоне.</p>

@@ -2479,3 +2479,21 @@ model-viewer[ar-status="object-placed"] .ar-guidance { display:block; }
   .ar-buttons .button { width:100%; }
   .ar-size-row { gap:10px; }
 }
+
+/* Live WebXR size control: inside the DOM overlay, beside the model. */
+.ar-size-panel { display:none; position:absolute; z-index:5; right:max(12px,env(safe-area-inset-right)); top:50%; transform:translateY(-50%); width:142px; padding:14px 12px; border:1px solid #ffffff99; border-radius:18px; background:#fffef7ed; box-shadow:0 6px 28px #20112d26; color:#352547; text-align:center; pointer-events:auto; touch-action:none; }
+model-viewer[ar-status="session-started"] .ar-size-panel,
+model-viewer[ar-status="object-placed"] .ar-size-panel { display:flex; flex-direction:column; gap:9px; }
+.ar-size-caption { font-size:12px; color:#756287; }
+.ar-live-height { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.15; }
+.ar-live-footprint { font-size:11px; font-variant-numeric:tabular-nums; line-height:1.4; }
+.ar-size-buttons { display:flex; gap:8px; }
+.ar-size-buttons button { flex:1; min-height:44px; border:1px solid #d6c6e8; border-radius:10px; background:#f0e7fc; color:#49355f; font-family:inherit; font-size:24px; font-weight:600; line-height:1; cursor:pointer; }
+.ar-size-panel input[type="range"] { width:100%; min-height:36px; margin:0; accent-color:#8c6bc3; touch-action:none; }
+.ar-reset-size { min-height:40px; border:0; border-radius:9px; background:#efe8f8; color:#49355f; font:inherit; font-size:11px; cursor:pointer; }
+.ar-size-panel button:disabled, .ar-size-panel input:disabled { opacity:.45; cursor:default; }
+.ar-size-panel button:focus-visible, .ar-size-panel input:focus-visible { outline:3px solid #ac87df; outline-offset:2px; }
+@media (max-height:440px) {
+  .ar-size-panel { top:12px; transform:none; padding:10px; gap:5px!important; }
+  .ar-live-height { font-size:22px; }
+}
