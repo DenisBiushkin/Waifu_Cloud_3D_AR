@@ -16,6 +16,8 @@ torch/PIL/tsr импортируются лениво: модуль можно �
 import importlib.util
 import io
 import os
+from pathlib import Path
+import tempfile
 import time
 
 import numpy as np
@@ -130,27 +132,90 @@ def _background_session():
     return _REMBG_SESSION
 
 
-def _prepare_image(image):
+def _save_debug_image(image, directory, name):
+    if directory is not None:
+        try:
+            image.save(directory / name)
+        except OSError as error:
+            log_stage("WARN: не удалось сохранить диагностику: %s" % error)
+
+
+def _prepare_image(image, debug_dir=None):
     """Повторяет препроцессинг run.py TripoSR: вырезать фон и вписать кадр.
 
     Без этого TripoSR получает фон и водяные знаки как часть объекта —
-    на светлом фоне модель выходит «комком». При недоступности rembg
-    (нет весов/сети) честно пишем WARN и работаем по исходному кадру.
+    на светлом фоне модель выходит «комком». Ошибка вырезания фона
+    останавливает генерацию: исходный фон нельзя выдавать за готовый вырез.
+    Прозрачный PNG не требует rembg-сессии или скачивания её весов.
     """
     from PIL import Image
     from tsr.utils import remove_background, resize_foreground
     try:
-        session = _background_session()
+        transparent = image.mode == "RGBA" and image.getextrema()[3][0] < 255
+        session = None if transparent else _background_session()
         cutout = remove_background(image, session)
+        if cutout.mode != "RGBA" or cutout.getchannel("A").getbbox() is None:
+            raise ValueError("маска объекта пуста или отсутствует")
+        _save_debug_image(cutout, debug_dir, "cutout.png")
+        _save_debug_image(cutout.getchannel("A"), debug_dir, "mask.png")
         cutout = resize_foreground(cutout, 0.85)
     except Exception as error:
-        log_stage("WARN: препроцессинг фона не удался (%s: %s), "
-                  "использую исходный кадр" % (type(error).__name__, error))
-        return image.convert("RGB")
+        raise TripoSrError(
+            "не удалось отделить фигурку от фона; попробуйте PNG с прозрачным "
+            "фоном (%s: %s)" % (type(error).__name__, error)
+        ) from error
     array = np.array(cutout).astype(np.float32) / 255.0
     # Как в TripoSR run.py: альфа-композит на нейтрально-серый фон.
     array = array[:, :, :3] * array[:, :, 3:4] + (1 - array[:, :, 3:4]) * 0.5
-    return Image.fromarray((array * 255.0).astype(np.uint8))
+    prepared = Image.fromarray((array * 255.0).astype(np.uint8))
+    _save_debug_image(prepared, debug_dir, "prepared.png")
+    return prepared
+
+
+def _extract_mesh_chunked(model, scene_codes, resolution, chunk_size=65536):
+    """The same TripoSR density field, without materializing r³ XYZ/features.
+
+    Only scalar density is retained on CPU (512 MiB at r=512). Positions,
+    decoder features and colours are queried in bounded chunks. Reuse the
+    installed marching-cubes helper so its axis/winding convention is preserved.
+    """
+    import torch
+    import trimesh
+
+    model.set_marching_cubes_resolution(resolution)
+    helper = model.isosurface_helper
+    radius = model.renderer.cfg.radius
+    axis = torch.linspace(0, 1, resolution).to(scene_codes.device)
+    total = resolution ** 3
+    meshes = []
+    with torch.no_grad():
+        for scene_code in scene_codes:
+            density = torch.empty(total, dtype=torch.float32, device="cpu")
+            for start in range(0, total, chunk_size):
+                stop = min(start + chunk_size, total)
+                index = torch.arange(start, stop, device=scene_codes.device)
+                positions = torch.stack((axis[index // (resolution ** 2)],
+                                         axis[(index // resolution) % resolution],
+                                         axis[index % resolution]), dim=-1)
+                positions = positions * (2 * radius) - radius
+                outputs = model.renderer.query_triplane(model.decoder, positions, scene_code)
+                density[start:stop] = outputs["density_act"].reshape(-1).cpu()
+                del index, positions, outputs
+            # Matches TSR.extract_mesh's threshold and sign convention.
+            density.neg_().add_(25.0)
+            vertices, faces = helper(density)
+            del density
+            vertices = vertices * (2 * radius) - radius
+            colors = np.empty((len(vertices), 3), dtype=np.float32)
+            for start in range(0, len(vertices), chunk_size):
+                stop = min(start + chunk_size, len(vertices))
+                outputs = model.renderer.query_triplane(
+                    model.decoder, vertices[start:stop].to(scene_codes.device), scene_code)
+                colors[start:stop] = outputs["color"].cpu().numpy()
+                del outputs
+            meshes.append(trimesh.Trimesh(vertices=vertices.cpu().numpy(),
+                                          faces=faces.cpu().numpy(), vertex_colors=colors))
+    return meshes
 
 
 def _orient_for_viewer(mesh):
@@ -220,7 +285,7 @@ def _bake_flat_texture(mesh):
     запекаются в RGBA-текстуру, а меш пересобирается с per-face UV и
     TextureVisuals: каждая грань получает квадрат-«ячейку» в атласе,
     цвета интерполируются барицентрически по пикселям ячейки, пиксели вне
-    треугольника заполняются цветом ближайшего угла (без чёрных зазоров).
+    треугольника продолжают цвет ближайшей точки его края (без чёрных зазоров).
     Если цветов вершин нет — возвращает None, и вызывающий код оставляет
     путь vertex colors. Только numpy + PIL + trimesh (без moderngl/xatlas).
     """
@@ -305,14 +370,18 @@ def _bake_flat_texture(mesh):
         w2 = (d00 * d21 - d01 * d20) / denom
         w0 = 1.0 - w1 - w2
 
-        inside = (w0 >= -1e-9) & (w1 >= -1e-9) & (w2 >= -1e-9)
-        best = np.argmax(np.stack((w0, w1, w2), axis=-1), axis=-1)
+        # Extend edge colours into the gutter rather than jumping to a
+        # nearest corner. These UV triangles are right and isosceles, so
+        # projection onto x>=0, y>=0, x+y<=1 gives the nearest edge point.
+        w1, w2 = np.maximum(w1, 0), np.maximum(w2, 0)
+        outside = w1 + w2 > 1
+        diagonal = np.clip((w1 - w2 + 1) / 2, 0, 1)
+        w1 = np.where(outside, diagonal, w1)
+        w2 = np.where(outside, 1 - diagonal, w2)
+        w0 = 1 - w1 - w2
         interpolated = w0[..., None] * col0 + w1[..., None] * col1 + \
             w2[..., None] * col2
-        picked = np.where(best[..., None] == 0, col0,
-                          np.where(best[..., None] == 1, col1, col2))
-        pixel = np.clip(np.where(inside[..., None], interpolated, picked) + 0.5,
-                        0, 255).astype(np.uint8)
+        pixel = np.clip(interpolated + 0.5, 0, 255).astype(np.uint8)
 
         idx = np.arange(start, stop)
         cell_x = (idx % cells) * cell
@@ -320,17 +389,18 @@ def _bake_flat_texture(mesh):
         tex[cell_y[:, None, None] + local_yy[None],
             cell_x[:, None, None] + local_xx[None]] = pixel
 
-    # UV в порядке углов a, b, c ↔ вершины грани v0, v1, v2.
+    # PIL rows grow downwards; trimesh UV V grows upwards. Use pixel
+    # centres so bilinear filtering doesn't sample an adjacent cell.
     face_idx = np.arange(face_count)
     x0 = (face_idx % cells) * cell
     y0 = (face_idx // cells) * cell
     uv = np.empty((face_count, 3, 2), dtype=np.float64)
-    uv[:, 0, 0] = (x0 + ax) / size
-    uv[:, 0, 1] = (y0 + ay) / size
-    uv[:, 1, 0] = (x0 + bx) / size
-    uv[:, 1, 1] = (y0 + by) / size
-    uv[:, 2, 0] = (x0 + cx) / size
-    uv[:, 2, 1] = (y0 + cy) / size
+    uv[:, 0, 0] = (x0 + ax + 0.5) / size
+    uv[:, 0, 1] = 1.0 - (y0 + ay + 0.5) / size
+    uv[:, 1, 0] = (x0 + bx + 0.5) / size
+    uv[:, 1, 1] = 1.0 - (y0 + by + 0.5) / size
+    uv[:, 2, 0] = (x0 + cx + 0.5) / size
+    uv[:, 2, 1] = 1.0 - (y0 + cy + 0.5) / size
     uv = uv.reshape(-1, 2)
 
     texture_image = Image.fromarray(tex, "RGBA")
@@ -359,6 +429,19 @@ def _bake_flat_texture(mesh):
         "seconds": time.time() - started,
     }
     return result
+
+
+def _configure_atlas_sampler(tree):
+    # Per-face islands must not share mipmaps: downsampling the whole atlas
+    # blends unrelated faces. Linear filtering stays inside padded cells.
+    samplers = tree.setdefault("samplers", [])
+    index = len(samplers)
+    samplers.append({"magFilter": 9729, "minFilter": 9729,
+                     "wrapS": 33071, "wrapT": 33071})
+    for material in tree.get("materials", []):
+        if material.get("name") == "triposr_baked":
+            texture = material["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+            tree["textures"][texture]["sampler"] = index
 
 
 def _mesh_from_legacy_outputs(outputs):
@@ -492,9 +575,19 @@ class TripoSrGenerator:
         if self.model is None:
             self._load_model()
         image = _load_rgb_image(image_bytes)
+        debug_dir = None
+        if os.environ.get("WORKER_DEBUG_DIR"):
+            try:
+                root = Path(os.environ["WORKER_DEBUG_DIR"])
+                root.mkdir(parents=True, exist_ok=True)
+                debug_dir = Path(tempfile.mkdtemp(prefix="triposr-", dir=root))
+                _save_debug_image(image, debug_dir, "input.png")
+                log_stage("TripoSR: диагностика кадра — %s" % debug_dir)
+            except OSError as error:
+                log_stage("WARN: диагностика недоступна: %s" % error)
         started = time.time()
         log_stage("TripoSR: подготовка кадра (rembg, foreground 0.85)")
-        image = _prepare_image(image)
+        image = _prepare_image(image, debug_dir=debug_dir)
         log_stage("TripoSR: кадр подготовлен за %.1fs" % (time.time() - started))
         self._memory_guard("генерация")
         if self._legacy:
@@ -533,9 +626,7 @@ class TripoSrGenerator:
         started = time.time()
         log_stage("TripoSR: извлечение меша (marching cubes, resolution=%s)"
                   % resolution)
-        meshes = self.model.extract_mesh(
-            scene_codes, has_vertex_color=True, resolution=resolution
-        )
+        meshes = _extract_mesh_chunked(self.model, scene_codes, resolution)
         if not meshes:
             raise TripoSrError("TripoSR вернул пустой список мешей")
         log_stage("TripoSR: меш извлечён за %.1fs" % (time.time() - started))
@@ -579,7 +670,8 @@ class TripoSrGenerator:
         else:
             _normalize_vertex_colors(mesh)
         include_normals = importlib.util.find_spec("scipy") is not None
-        glb = mesh.export(file_type="glb", include_normals=include_normals)
+        options = {"tree_postprocessor": _configure_atlas_sampler} if baked is not None else {}
+        glb = mesh.export(file_type="glb", include_normals=include_normals, **options)
         if isinstance(glb, str):  # на случай записи в файл
             with open(glb, "rb") as handle:
                 glb = handle.read()

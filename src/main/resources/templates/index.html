@@ -113,14 +113,14 @@
         <div class="photo-tip"><span>✧</span><p>Фигурка целиком, хороший свет и простой фон.<br>Так магия сработает лучше.</p></div>
         <div class="quality-field">
           <label class="quality-label" for="quality-select">Качество реконструкции</label>
-          <select class="quality-select" id="quality-select" title="Авто — максимум по свободной памяти (на 16 ГБ обычно 384; с запущенным Docker меньше). Фиксированные пресеты выполняются как выбраны; max=512 на 16 ГБ идёт с тяжёлым свопом.">
-            <option value="auto" selected>Авто (максимум под память машины)</option>
+          <select class="quality-select" id="quality-select" title="Начните со стандартного режима. Высокое разрешение уточняет поверхность, но не гарантирует более точное лицо или окраску.">
+            <option value="auto">Авто (максимум под память машины)</option>
             <option value="fast">Быстрая (128)</option>
-            <option value="standard">Стандартная (256)</option>
+            <option value="standard" selected>Стандартная (256)</option>
             <option value="high">Высокая (384)</option>
             <option value="max">Максимум (512, нужен большой объём RAM)</option>
           </select>
-          <p class="quality-hint">Авто — максимум по свободной памяти (на 16 ГБ обычно 384; с запущенным Docker меньше). Фиксированные пресеты выполняются как выбраны; max=512 на 16 ГБ идёт с тяжёлым свопом.</p>
+          <p class="quality-hint">Начните со стандартного режима. Высокий и максимальный режимы уточняют поверхность, но не гарантируют более точное лицо или окраску. Максимальный режим требует больше памяти.</p>
         </div>
         <button class="button button-primary generate-button" id="generate-button" disabled><svg><use href="#i-sparkles"/></svg><span>Создать 3D-фигурку</span></button>
         <p class="local-note"><svg><use href="#i-lock"/></svg> Пока фото остаётся только в твоём браузере</p>
