@@ -677,6 +677,58 @@
     viewer.addEventListener('error', () => { hint.textContent = 'Не удалось открыть 3D. Обнови страницу, чтобы повторить.'; });
   }
 
+  // ---------- Камера на странице (AR-оверлей без установки приложений) ----------
+
+  function wireCameraMode(viewer, stage, button) {
+    if (!button || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    let active = false;
+    const video = document.createElement('video');
+    video.className = 'camera-feed';
+    video.muted = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.setAttribute('playsinline', '');
+    video.setAttribute('aria-hidden', 'true');
+
+    function stopCamera() {
+      if (video.srcObject) {
+        video.srcObject.getTracks().forEach((track) => track.stop());
+        video.srcObject = null;
+      }
+      video.remove();
+      active = false;
+      stage.classList.remove('camera-mode');
+      viewer.shadowIntensity = 1;
+      button.textContent = 'Смотреть через камеру';
+      button.classList.remove('button-white');
+      button.classList.add('button-primary');
+    }
+
+    button.addEventListener('click', async () => {
+      if (active) { stopCamera(); return; }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false,
+        });
+        active = true;
+        stage.classList.add('camera-mode');
+        stage.insertBefore(video, stage.firstChild);
+        video.srcObject = stream;
+        await video.play().catch(() => {});
+        viewer.shadowIntensity = 0;
+        button.textContent = 'Закрыть камеру';
+        button.classList.add('button-white');
+        button.classList.remove('button-primary');
+        announce('Наведи камеру на стол или полку. Фигурку можно двигать и приближать пальцами.');
+      } catch (error) {
+        announce(error && error.name === 'NotAllowedError'
+          ? 'Доступ к камере не разрешён. Разреши камеру в настройках браузера или открой страницу в Chrome/Safari.'
+          : 'Камера недоступна. Открой страницу в Chrome или Safari на телефоне.');
+      }
+    });
+  }
+
   // ---------- События ----------
 
   input.addEventListener('change', () => { addPhotos(input.files).catch(() => showError('Не удалось прочитать файлы. Попробуй ещё раз.')); });
@@ -716,6 +768,8 @@
   wireStageControls(demoViewer, demoStage, $('#rotate-button'), $('#expand-button'), demoHint);
   wireStageControls(figureViewer, figureStage, $('#figure-rotate'), $('#figure-expand'), figureHint);
   wireStageControls(guestViewer, guestStage, $('#guest-rotate'), $('#guest-expand'), guestHint);
+  wireCameraMode(guestViewer, guestStage, $('#guest-cam'));
+  wireCameraMode(figureViewer, figureStage, $('#figure-cam'));
 
   // Сохраняем постер и остальную страницу работоспособными, когда CDN недоступен.
   const component = document.createElement('script');

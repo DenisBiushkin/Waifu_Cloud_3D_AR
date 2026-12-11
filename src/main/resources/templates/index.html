@@ -74,6 +74,7 @@
           <div class="stage-grid"></div><span class="model-label">3D-МОДЕЛЬ</span><span class="stage-spark">✧</span>
           <model-viewer id="guest-viewer" alt="Интерактивная 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr scene-viewer quick-look" ar-scale="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
           <div class="viewer-tools"><button class="icon-button" id="guest-rotate" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="guest-expand" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
+          <div class="viewer-actions"><button class="button button-primary viewer-cam" id="guest-cam" type="button">Смотреть через камеру</button></div>
           <span class="stage-instruction" id="guest-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
         </div>
       </div>
@@ -159,6 +160,7 @@
           <div class="stage-grid"></div><span class="model-label" id="figure-label">ТВОЯ ФИГУРКА</span><span class="stage-spark">✧</span>
           <model-viewer id="figure-viewer" alt="Твоя 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr scene-viewer quick-look" ar-scale="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
           <div class="viewer-tools"><button class="icon-button" id="figure-rotate" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="figure-expand" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
+          <div class="viewer-actions"><button class="button button-primary viewer-cam" id="figure-cam" type="button">Смотреть через камеру</button></div>
           <span class="stage-instruction" id="figure-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
         </div>
         <div class="figure-actions">
