@@ -197,6 +197,145 @@ def _normalize_vertex_colors(mesh):
     mesh.visual = trimesh.visual.ColorVisuals(mesh=mesh, vertex_colors=colors)
 
 
+def _bake_flat_texture(mesh):
+    """Запекает vertex colors в текстуру (per-face UV-атлас) и пересобирает меш.
+
+    TripoSR отдаёт GLB с vertex colors, но без материала и текстуры.
+    Google Scene Viewer и iOS Quick Look (AR с камеры телефона) не рисуют
+    vertex colors, поэтому модель выглядит белой/серой. Здесь цвета вершин
+    запекаются в RGBA-текстуру, а меш пересобирается с per-face UV и
+    TextureVisuals: каждая грань получает квадрат-«ячейку» в атласе,
+    цвета интерполируются барицентрически по пикселям ячейки, пиксели вне
+    треугольника заполняются цветом ближайшего угла (без чёрных зазоров).
+    Если цветов вершин нет — возвращает None, и вызывающий код оставляет
+    путь vertex colors. Только numpy + PIL + trimesh (без moderngl/xatlas).
+    """
+    import trimesh
+    from PIL import Image
+
+    faces = mesh.faces
+    face_count = len(faces)
+    if face_count == 0:
+        return None
+
+    # Та же логика извлечения цветов, что и в _normalize_vertex_colors.
+    visual = mesh.visual
+    colors = None
+    if getattr(visual, "vertex_colors", None) is not None:
+        colors = np.asarray(visual.vertex_colors)
+        if colors.shape[0] != len(mesh.vertices):
+            colors = None
+    if colors is None and getattr(visual, "kind", None) == "vertex":
+        attributes = getattr(visual, "vertex_attributes", {}) or {}
+        if "color" in attributes:
+            colors = np.asarray(attributes["color"])
+    if colors is None:
+        return None
+    if colors.dtype != np.uint8:
+        colors = colors.astype(np.float64)
+        if colors.min() >= -1e-6 and colors.max() <= 1.0 + 1e-6:
+            colors = np.clip(colors, 0.0, 1.0) * 255.0
+        colors = np.clip(colors + 0.5, 0, 255).astype(np.uint8)
+    if colors.shape[1] < 4:
+        alpha = np.full((colors.shape[0], 1), 255, dtype=np.uint8)
+        colors = np.concatenate([colors, alpha], axis=1)
+    elif colors.shape[1] > 4:
+        colors = colors[:, :4]
+
+    started = time.time()
+
+    # Атлас: ячейки раскладываются квадратом cells×cells, размер — степень
+    # двойки (до 8192 px). Ячейка ≥ 2 px гарантирована.
+    cells = int(np.ceil(np.sqrt(face_count)))
+    size = min(8192, 1 << int(np.ceil(np.log2(cells * 6))))
+    cell = size // cells
+    if cell < 2:
+        # Практически недостижимо (десятки миллионов граней): минимум 2 px.
+        cell = 2
+        size = 1 << int(np.ceil(np.log2(cells * cell)))
+    # Для мелких ячеек pad=0, чтобы углы треугольника не схлопывались.
+    pad = 1 if cell >= 4 else 0
+
+    # Углы треугольника в локальных координатах ячейки:
+    # a, b, c соответствуют вершинам грани v0, v1, v2.
+    ax, ay = pad, pad
+    bx, by = cell - 1 - pad, pad
+    cx, cy = pad, cell - 1 - pad
+    v0x, v0y = bx - ax, by - ay
+    v1x, v1y = cx - ax, cy - ay
+    d00 = v0x * v0x + v0y * v0y
+    d01 = v0x * v1x + v0y * v1y
+    d11 = v1x * v1x + v1y * v1y
+    denom = d00 * d11 - d01 * d01
+
+    local_yy, local_xx = np.meshgrid(np.arange(cell), np.arange(cell),
+                                     indexing="ij")
+    tex = np.zeros((size, size, 4), dtype=np.uint8)
+    face_colors = colors[faces]  # (F, 3, 4)
+
+    # Растеризация по чанкам (8192 грани), чтобы держать память в рамках.
+    chunk = 8192
+    for start in range(0, face_count, chunk):
+        stop = min(start + chunk, face_count)
+        col0 = face_colors[start:stop, 0][:, None, None, :]
+        col1 = face_colors[start:stop, 1][:, None, None, :]
+        col2 = face_colors[start:stop, 2][:, None, None, :]
+
+        # Барицентрические веса: стандартное решение 2x2 (локальные
+        # координаты пикселей одинаковы для всех граней).
+        v2x = local_xx[None] - ax
+        v2y = local_yy[None] - ay
+        d20 = v2x * v0x + v2y * v0y
+        d21 = v2x * v1x + v2y * v1y
+        w1 = (d11 * d20 - d01 * d21) / denom
+        w2 = (d00 * d21 - d01 * d20) / denom
+        w0 = 1.0 - w1 - w2
+
+        inside = (w0 >= -1e-9) & (w1 >= -1e-9) & (w2 >= -1e-9)
+        best = np.argmax(np.stack((w0, w1, w2), axis=-1), axis=-1)
+        interpolated = w0[..., None] * col0 + w1[..., None] * col1 + \
+            w2[..., None] * col2
+        picked = np.where(best[..., None] == 0, col0,
+                          np.where(best[..., None] == 1, col1, col2))
+        pixel = np.clip(np.where(inside[..., None], interpolated, picked) + 0.5,
+                        0, 255).astype(np.uint8)
+
+        idx = np.arange(start, stop)
+        cell_x = (idx % cells) * cell
+        cell_y = (idx // cells) * cell
+        tex[cell_y[:, None, None] + local_yy[None],
+            cell_x[:, None, None] + local_xx[None]] = pixel
+
+    # UV в порядке углов a, b, c ↔ вершины грани v0, v1, v2.
+    face_idx = np.arange(face_count)
+    x0 = (face_idx % cells) * cell
+    y0 = (face_idx // cells) * cell
+    uv = np.empty((face_count, 3, 2), dtype=np.float64)
+    uv[:, 0, 0] = (x0 + ax) / size
+    uv[:, 0, 1] = (y0 + ay) / size
+    uv[:, 1, 0] = (x0 + bx) / size
+    uv[:, 1, 1] = (y0 + by) / size
+    uv[:, 2, 0] = (x0 + cx) / size
+    uv[:, 2, 1] = (y0 + cy) / size
+    uv = uv.reshape(-1, 2)
+
+    result = trimesh.Trimesh(
+        vertices=mesh.vertices[faces].reshape(-1, 3),
+        faces=np.arange(3 * face_count).reshape(-1, 3),
+        vertex_normals=mesh.vertex_normals[faces].reshape(-1, 3),
+        visual=trimesh.visual.texture.TextureVisuals(
+            uv=uv, image=Image.fromarray(tex, "RGBA")
+        ),
+    )
+    result._bake_stats = {
+        "faces": face_count,
+        "cells": cells,
+        "size": size,
+        "seconds": time.time() - started,
+    }
+    return result
+
+
 def _mesh_from_legacy_outputs(outputs):
     """Парсинг результата старого API TripoSR -> trimesh.Trimesh.
 
@@ -392,7 +531,23 @@ class TripoSrGenerator:
         started = time.time()
         log_stage("TripoSR: экспорт GLB (вершин: %d, граней: %d)"
                   % (len(mesh.vertices), len(mesh.faces)))
-        _normalize_vertex_colors(mesh)
+        log_stage("TripoSR: запекание текстуры (per-face UV-атлас)")
+        baked = None
+        try:
+            baked = _bake_flat_texture(mesh)
+        except Exception as error:
+            log_stage("WARN: запекание текстуры не удалось (%s: %s) — "
+                      "экспортирую vertex colors" % (type(error).__name__, error))
+        if baked is not None:
+            stats = getattr(baked, "_bake_stats", {}) or {}
+            mesh = baked
+            log_stage("TripoSR: текстура запечена (граней: %d, атлас: %d×%d "
+                      "ячеек, %d px, %.1fs)"
+                      % (stats.get("faces", len(mesh.faces)),
+                         stats.get("cells", 0), stats.get("cells", 0),
+                         stats.get("size", 0), stats.get("seconds", 0.0)))
+        else:
+            _normalize_vertex_colors(mesh)
         include_normals = importlib.util.find_spec("scipy") is not None
         glb = mesh.export(file_type="glb", include_normals=include_normals)
         if isinstance(glb, str):  # на случай записи в файл

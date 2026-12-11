@@ -662,6 +662,18 @@
         else announce('На этом устройстве можно увеличить фигурку жестом внутри окна.');
       } catch { announce('Полный экран недоступен. Фигурку можно приближать в окне просмотра.'); }
     });
+    viewer.addEventListener('load', () => {
+      if (customElements.get('model-viewer') && viewer.canActivateAR === false) {
+        hint.textContent = 'На этом устройстве AR недоступно: открой ссылку в Chrome или Safari на телефоне с поддержкой AR. Модель можно вращать вручную.';
+      }
+    });
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        if (mutation.attributeName === 'ar-status' && viewer.getAttribute('ar-status') === 'failed') {
+          hint.textContent = 'AR не запустился. Попробуй ещё раз или открой ссылку в Chrome/Safari.';
+        }
+      }
+    }).observe(viewer, { attributes: true, attributeFilter: ['ar-status'] });
     viewer.addEventListener('error', () => { hint.textContent = 'Не удалось открыть 3D. Обнови страницу, чтобы повторить.'; });
   }
 
