@@ -8,7 +8,10 @@
 примерка фигурки через камеру Android Chrome на столе/полке. Генератор и
 текстуры в этой ветке не менялись.
 
-Изменения подготовлены в рабочем клоне от актуальной `develop` (`9d95c8a`):
+Патч `/Users/denisbiushkin/Downloads/ar-placement.patch` (исходный коммит
+`1d82a908`) применён через `git am` в основном проекте коммитом `9e28492`,
+в `feature/ar-placement` от `develop` (`9d95c8a`). Ветка влита в локальную
+`develop` через `--no-ff`; origin не обновлялся (`9cd685b`).
 
 - Удалены `getUserMedia` и видеофон: прежний camera overlay не обеспечивал
   трекинг поверхности. Вместо него — WebXR/model-viewer и явный резервный
@@ -29,23 +32,25 @@
   интерфейс сообщает о гостевом доступе. Запуск AR — следующим нажатием,
   чтобы сохранить browser user gesture.
 
-Проверки: 20 Java-тестов (ArModelServiceTests, ArEndpointsTests и
-ShareServiceTests), 6 Node-тестов AR-контроллера, syntax JS и diff check — PASS.
-Java-классы скомпилированы javac 21, тесты запущены JUnit Platform напрямую
-с локальными зависимостями: Gradle в этой сессии не запускается из-за
-`FileLockContentionHandler: SocketException: Operation not permitted`.
-Полный Gradle test/bootJar и браузерный/физический Android smoke не выполнялись.
+Проверки в основном проекте: полный `./gradlew test bootJar` на Java 21 —
+90 тестов, 0 failures/errors/skipped; 6 Node-тестов AR-контроллера,
+`node --check site.js` и `git diff --check` — PASS. Gradle запускается штатно.
+Образ API пересобран через Compose, контейнер API пересоздан и healthy;
+остальная инфраструктура healthy, туннель работает. Worker не менялся.
 
-Дополнительно на реальном сохранённом `/private/tmp/waifu-texture-result.glb`
-подготовлен вариант `/tmp/waifu-ar-20cm.glb`: независимое чтение trimesh
-подтверждает высоту 0.20 м, minY=0 и центр основания X/Z=0; BIN-часть
-побайтно совпадает с исходной. Это проверка файла, не фактического AR-трекинга.
+HTTP smoke на сохранённой фигуре `a8dba35b-b57b-4e15-91b6-e837945282fd`:
+публичные GLB с `heightCm=20` и `35` независимо прочитаны trimesh — высота
+0.20/0.35 м, minY=0, центр основания X/Z=0, BIN-часть побайтно неизменна.
+Без параметра исходный GLB отдаётся без изменений. Проверены Content-Length,
+400 на плохую высоту, 404 на неизвестную ссылку, разные PNG QR для размеров,
+JWT-доступ владельца и 401 без токена. HTTPS-страница содержит новый скрипт,
+GLB через публичный туннель совпадает с локальным. Повторная генерация не нужна.
+Скрипт: `/private/tmp/waifu-ar-live-check.py`, варианты файлов:
+`/private/tmp/waifu-ar-20cm-live.glb`, `/private/tmp/waifu-ar-35cm-live.glb`.
 
-Ограничение переноса: исходный проект в IdeaProjects-Local по-прежнему
-read-only для текущей сессии (создание feature-ветки отклонено ОС). Ветка
-готовится в `/Users/denisbiushkin/Documents/Codex/2026-12-11/new-chat-2/waifu_cloud`.
-Исходная `develop`, запущенный API и внешняя папка контекста не изменены.
-После переноса коммита пересобрать/перезапустить API; worker менять не нужно.
+Встроенный браузер недоступен (`browser access host is unavailable`), поэтому
+визуальный smoke не выполнен. Физический Android/AR-трекинг не проверялся.
+Внешняя копия PROJECT_CONTEXT.md обновлена после слияния.
 Проверка владельцу: QR → Chrome → высота → камера → поиск стола → размещение
 → обход камерой → перемещение/поворот → выход/повторный запуск → Google AR.
 
