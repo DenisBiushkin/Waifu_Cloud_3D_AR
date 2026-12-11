@@ -333,12 +333,23 @@ def _bake_flat_texture(mesh):
     uv[:, 2, 1] = (y0 + cy) / size
     uv = uv.reshape(-1, 2)
 
+    texture_image = Image.fromarray(tex, "RGBA")
+    # Важно: trimesh по умолчанию выставляет baseColorFactor [0.4,0.4,0.4],
+    # что затемняет и обесцвечивает модель относительно vertex colors.
+    material = trimesh.visual.material.PBRMaterial(
+        name="triposr_baked",
+        baseColorTexture=texture_image,
+        baseColorFactor=np.array([1.0, 1.0, 1.0, 1.0]),
+        metallicFactor=0.0,
+        roughnessFactor=1.0,
+        doubleSided=False,
+    )
     result = trimesh.Trimesh(
         vertices=mesh.vertices[faces].reshape(-1, 3),
         faces=np.arange(3 * face_count).reshape(-1, 3),
         vertex_normals=mesh.vertex_normals[faces].reshape(-1, 3),
         visual=trimesh.visual.texture.TextureVisuals(
-            uv=uv, image=Image.fromarray(tex, "RGBA")
+            uv=uv, image=texture_image, material=material
         ),
     )
     result._bake_stats = {
