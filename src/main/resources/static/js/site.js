@@ -24,7 +24,7 @@
   const STATUS_LABELS = Object.freeze({ QUEUED: 'В очереди', RUNNING: 'Строим модель', DONE: 'Готово', FAILED: 'Ошибка' });
   const STATUS_CLASSES = Object.freeze({ QUEUED: 'status-queued', RUNNING: 'status-running', DONE: 'status-done', FAILED: 'status-failed' });
   const QUALITY_LABELS = Object.freeze({ auto: 'Авто', fast: 'Быстрая', standard: 'Стандартная', high: 'Высокая', max: 'Максимум' });
-  const DEFAULT_QUALITY = 'auto';
+  const DEFAULT_QUALITY = 'standard';
 
   const MAX_PHOTOS = 8;
   let selectedFiles = [];
