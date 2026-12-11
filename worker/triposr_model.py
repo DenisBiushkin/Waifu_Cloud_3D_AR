@@ -169,6 +169,20 @@ def _orient_for_viewer(mesh):
         return mesh
 
 
+def _ar_scale_factor():
+    """Масштаб меша для AR (полка/стол).
+
+    TripoSR нормализует меш к ~1 юниту; в Quick Look/Scene Viewer юнит — метр,
+    поэтому фигурка появлялась бы ростом ~1 м. Уменьшаем до ~30 см, чтобы
+    модель сразу вставала на полку/стол как настоящая фигурка. Переопределение:
+    WORKER_AR_SCALE (дробь).
+    """
+    try:
+        return max(0.05, min(10.0, float(os.environ.get("WORKER_AR_SCALE", "0.3"))))
+    except ValueError:
+        return 0.3
+
+
 def _normalize_vertex_colors(mesh):
     """Приводит vertex colors к uint8 RGB [0..255] перед экспортом GLB.
 
@@ -529,6 +543,11 @@ class TripoSrGenerator:
         if len(mesh.vertices) == 0 or len(mesh.faces) == 0:
             raise TripoSrError("TripoSR вернул пустой меш")
         started = time.time()
+        scale = _ar_scale_factor()
+        if abs(scale - 1.0) > 1e-6:
+            mesh.apply_scale(scale)
+            log_stage("TripoSR: масштаб для AR применён (×%.2f, рост ~%.2f м)"
+                      % (scale, mesh.extents[1]))
         log_stage("TripoSR: экспорт GLB (вершин: %d, граней: %d)"
                   % (len(mesh.vertices), len(mesh.faces)))
         log_stage("TripoSR: запекание текстуры (per-face UV-атлас)")
