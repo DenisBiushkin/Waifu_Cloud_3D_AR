@@ -32,6 +32,7 @@
   let selectionVersion = 0;
   let toastTimer;
   let modelObjectUrl = null;
+  let modelLoadGeneration = 0;
   let activeFigure = null;
   let trackedUpload = null;
   let trackerGeneration = 0;
@@ -41,6 +42,42 @@
   const guestToken = readShareToken();
   const isGuest = Boolean(guestToken);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+  function arHeight(prefix) { return window.WaifuAR.height($(`#${prefix}-ar-height`).value); }
+  function sizedUrl(url, prefix, base) { return window.WaifuAR.withHeight(url, arHeight(prefix), base); }
+  function guestShareUrl() { return sizedUrl(`/f/${guestToken}`, 'guest'); }
+  function figureShareUrl() {
+    return activeFigure ? sizedUrl(activeFigure.shareUrl || shareUrlFor(activeFigure.shareToken), 'figure') : '';
+  }
+  function syncGuestShare() {
+    const url = guestShareUrl();
+    $('#guest-share-url').value = url;
+    $('#guest-qr').src = sizedUrl(`/f/${guestToken}/qr.png`, 'guest');
+    const current = new URL(window.location.href);
+    current.searchParams.set('heightCm', String(arHeight('guest')));
+    window.history.replaceState(null, '', current);
+  }
+  const guestAR = window.WaifuAR.mount(guestViewer, $('#guest-ar-panel'), {
+    initialHeight: new URL(window.location.href).searchParams.get('heightCm'),
+    publicModelUrl: () => guestToken ? sizedUrl(`/f/${guestToken}/model.glb`, 'guest') : null,
+    shareUrl: guestShareUrl,
+    heightChanged: async () => {
+      guestViewer.src = sizedUrl(`/f/${guestToken}/model.glb`, 'guest');
+      syncGuestShare();
+    },
+  });
+  const figureAR = window.WaifuAR.mount(figureViewer, $('#figure-ar-panel'), {
+    initialHeight: 20,
+    publicModelUrl: () => activeFigure?.shareToken
+      ? sizedUrl(`/f/${activeFigure.shareToken}/model.glb`, 'figure', figureShareUrl()) : null,
+    shareUrl: figureShareUrl,
+    publish: createShareLink,
+    heightChanged: async () => {
+      if (!activeFigure) return;
+      if (activeFigure.shareToken) showSharePanel(activeFigure);
+      await loadAuthorizedModel(activeFigure.figureId);
+    },
+  });
 
   // Гость приходит по /f/{token}: токен берём из шаблона (window.SHARE_CONTEXT) или из пути.
   function readShareToken() {
@@ -512,6 +549,7 @@
       figureStage.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'center' });
       announce(figure.mock ? 'Готова демо-модель — сервер работает в тестовом режиме.' : 'Твоя фигурка готова!');
     } catch (error) {
+      figureAR.fail();
       $('#figure-status-note').textContent = error.message || 'Не удалось загрузить модель.';
     }
   }
@@ -519,7 +557,19 @@
   // model-viewer не умеет слать Authorization, поэтому качаем GLB через fetch
   // с Bearer-токеном и отдаём blob objectURL; старые URL освобождаем.
   async function loadAuthorizedModel(figureId) {
-    const blob = await api().requestBlob(`/api/figures/${figureId}/model.glb`);
+    if (activeFigure?.figureId !== figureId) return;
+    const generation = ++modelLoadGeneration;
+    if (activeFigure?.shareToken) {
+      const source = sizedUrl(`/f/${activeFigure.shareToken}/model.glb`, 'figure');
+      if (figureViewer.src === source && figureViewer.loaded) { figureAR.refresh(); return; }
+      figureAR.loading();
+      figureViewer.src = source;
+      if (modelObjectUrl) { URL.revokeObjectURL(modelObjectUrl); modelObjectUrl = null; }
+      return;
+    }
+    figureAR.loading();
+    const blob = await api().requestBlob(`/api/figures/${figureId}/model.glb?heightCm=${arHeight('figure')}`);
+    if (generation !== modelLoadGeneration || activeFigure?.figureId !== figureId) return;
     const url = URL.createObjectURL(blob);
     if (modelObjectUrl) URL.revokeObjectURL(modelObjectUrl);
     modelObjectUrl = url;
@@ -541,7 +591,9 @@
       const payload = await api().requestJson(`/api/figures/${figure.figureId}/share`, { method: 'POST' });
       figure.shareToken = payload.shareToken;
       figure.shareUrl = payload.shareUrl || shareUrlFor(figure.shareToken);
+      if (activeFigure?.figureId !== figure.figureId) { renderFiguresList(); return; }
       showSharePanel(figure);
+      await loadAuthorizedModel(figure.figureId);
       renderFiguresList();
       announce('Ссылка создана. Отправь её другу.');
     } catch (error) {
@@ -561,10 +613,11 @@
   }
 
   function showSharePanel(figure) {
-    $('#share-url').value = figure.shareUrl || shareUrlFor(figure.shareToken);
-    $('#share-qr').src = `/f/${figure.shareToken}/qr.png`;
+    $('#share-url').value = sizedUrl(figure.shareUrl || shareUrlFor(figure.shareToken), 'figure');
+    $('#share-qr').src = sizedUrl(`/f/${figure.shareToken}/qr.png`, 'figure');
     $('#share-panel').hidden = false;
     $('#figure-share-label').textContent = 'Скопировать ссылку';
+    figureAR.refresh();
   }
 
   async function copyShareUrl() {
@@ -598,12 +651,11 @@
     if (how) how.hidden = true;
     const skipLink = document.querySelector('.skip-link');
     if (skipLink) skipLink.setAttribute('href', '#guest-section');
-    guestViewer.src = `/f/${guestToken}/model.glb`;
-    $('#guest-qr').src = `/f/${guestToken}/qr.png`;
-    const url = `${window.location.origin}/f/${guestToken}`;
-    $('#guest-share-url').value = url;
+    guestAR.loading();
+    guestViewer.src = sizedUrl(`/f/${guestToken}/model.glb`, 'guest');
+    syncGuestShare();
     $('#guest-copy').addEventListener('click', async () => {
-      try { await navigator.clipboard.writeText(url); announce('Ссылка скопирована.'); }
+      try { await navigator.clipboard.writeText(guestShareUrl()); announce('Ссылка скопирована.'); }
       catch { $('#guest-share-url').focus(); $('#guest-share-url').select(); announce('Выдели ссылку и скопируй её вручную.'); }
     });
   }
@@ -627,6 +679,7 @@
   }
 
   function resetOwnerState() {
+    modelLoadGeneration += 1;
     trackerGeneration += 1;
     trackedUpload = null;
     activeFigure = null;
@@ -662,71 +715,7 @@
         else announce('На этом устройстве можно увеличить фигурку жестом внутри окна.');
       } catch { announce('Полный экран недоступен. Фигурку можно приближать в окне просмотра.'); }
     });
-    viewer.addEventListener('load', () => {
-      if (customElements.get('model-viewer') && viewer.canActivateAR === false) {
-        hint.textContent = 'На этом устройстве AR недоступно: открой ссылку в Chrome или Safari на телефоне с поддержкой AR. Модель можно вращать вручную.';
-      }
-    });
-    new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        if (mutation.attributeName === 'ar-status' && viewer.getAttribute('ar-status') === 'failed') {
-          hint.textContent = 'AR не запустился. Попробуй ещё раз или открой ссылку в Chrome/Safari.';
-        }
-      }
-    }).observe(viewer, { attributes: true, attributeFilter: ['ar-status'] });
     viewer.addEventListener('error', () => { hint.textContent = 'Не удалось открыть 3D. Обнови страницу, чтобы повторить.'; });
-  }
-
-  // ---------- Камера на странице (AR-оверлей без установки приложений) ----------
-
-  function wireCameraMode(viewer, stage, button) {
-    if (!button || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-    let active = false;
-    const video = document.createElement('video');
-    video.className = 'camera-feed';
-    video.muted = true;
-    video.autoplay = true;
-    video.playsInline = true;
-    video.setAttribute('playsinline', '');
-    video.setAttribute('aria-hidden', 'true');
-
-    function stopCamera() {
-      if (video.srcObject) {
-        video.srcObject.getTracks().forEach((track) => track.stop());
-        video.srcObject = null;
-      }
-      video.remove();
-      active = false;
-      stage.classList.remove('camera-mode');
-      viewer.shadowIntensity = 1;
-      button.textContent = 'Смотреть через камеру';
-      button.classList.remove('button-white');
-      button.classList.add('button-primary');
-    }
-
-    button.addEventListener('click', async () => {
-      if (active) { stopCamera(); return; }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
-          audio: false,
-        });
-        active = true;
-        stage.classList.add('camera-mode');
-        stage.insertBefore(video, stage.firstChild);
-        video.srcObject = stream;
-        await video.play().catch(() => {});
-        viewer.shadowIntensity = 0;
-        button.textContent = 'Закрыть камеру';
-        button.classList.add('button-white');
-        button.classList.remove('button-primary');
-        announce('Наведи камеру на стол или полку. Фигурку можно двигать и приближать пальцами.');
-      } catch (error) {
-        announce(error && error.name === 'NotAllowedError'
-          ? 'Доступ к камере не разрешён. Разреши камеру в настройках браузера или открой страницу в Chrome/Safari.'
-          : 'Камера недоступна. Открой страницу в Chrome или Safari на телефоне.');
-      }
-    });
   }
 
   // ---------- События ----------
@@ -768,8 +757,6 @@
   wireStageControls(demoViewer, demoStage, $('#rotate-button'), $('#expand-button'), demoHint);
   wireStageControls(figureViewer, figureStage, $('#figure-rotate'), $('#figure-expand'), figureHint);
   wireStageControls(guestViewer, guestStage, $('#guest-rotate'), $('#guest-expand'), guestHint);
-  wireCameraMode(guestViewer, guestStage, $('#guest-cam'));
-  wireCameraMode(figureViewer, figureStage, $('#figure-cam'));
 
   // Сохраняем постер и остальную страницу работоспособными, когда CDN недоступен.
   const component = document.createElement('script');
@@ -778,6 +765,7 @@
   component.addEventListener('error', () => {
     const message = 'Статичный пример · для 3D нужен доступ к интернету';
     $$('.stage-instruction').forEach((el) => { el.textContent = message; });
+    $$('[data-ar-status]').forEach((el) => { el.textContent = '3D-просмотрщик не загрузился. Проверь интернет и обнови страницу.'; });
   });
   document.head.append(component);
 

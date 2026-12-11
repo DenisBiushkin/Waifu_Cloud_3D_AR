@@ -4,6 +4,7 @@ import com.bdv_waifu.waifu_cloud.dto.FigureDto;
 import com.bdv_waifu.waifu_cloud.dto.FigureUploadDto;
 import com.bdv_waifu.waifu_cloud.mapper.JwtUserMapper;
 import com.bdv_waifu.waifu_cloud.service.FigureService;
+import com.bdv_waifu.waifu_cloud.service.ArModelService;
 import com.bdv_waifu.waifu_cloud.service.UserService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -29,6 +30,7 @@ import java.util.UUID;
 @SecurityRequirement(name = "keycloak")
 public class FiguresController {
 	private final FigureService figures;
+	private final ArModelService arModels;
 	private final UserService users;
 	private final JwtUserMapper identities;
 
@@ -55,12 +57,13 @@ public class FiguresController {
 		return figures.list(userId(jwt));
 	}
 
-	@Operation(summary = "Скачать готовую модель", description = "GLB только для владельца и только после генерации")
+	@Operation(summary = "Скачать готовую модель", description = "GLB только для владельца и только после генерации. Необязательный heightCm (5–100) задаёт высоту для AR без изменения исходника")
 	@ApiResponse(responseCode = "200", description = "Байты GLB, Content-Type model/gltf-binary")
 	@ApiResponse(responseCode = "404", description = "Фигура или модель не найдены")
 	@GetMapping("/{figureId}/model.glb")
-	public ResponseEntity<Resource> model(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID figureId) {
-		var object = figures.openModel(userId(jwt), figureId);
+	public ResponseEntity<Resource> model(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID figureId,
+		@RequestParam(value = "heightCm", required = false) String heightCm) {
+		var object = arModels.prepare(figures.openModel(userId(jwt), figureId), heightCm);
 		return ResponseEntity.ok()
 			.contentType(MediaType.parseMediaType(object.contentType()))
 			.contentLength(object.size())
