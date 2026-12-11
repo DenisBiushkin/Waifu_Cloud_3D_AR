@@ -196,7 +196,7 @@ class ShareWebTests {
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.figureId").value(figureId))
 			.andExpect(jsonPath("$.leaseToken").isNotEmpty())
-			.andExpect(jsonPath("$.leaseSeconds").value(60))
+			.andExpect(jsonPath("$.leaseSeconds").value(600))
 			.andExpect(jsonPath("$.sourceUrl").value(matchesPattern("/internal/jobs/[0-9a-f-]{36}/source")))
 			.andExpect(jsonPath("$.photos", hasSize(1)))
 			.andExpect(jsonPath("$.photos[0].ordinal").value(1))
@@ -225,7 +225,7 @@ class ShareWebTests {
 				.contentType("application/json")
 				.content("{\"leaseToken\":\"" + leaseToken + "\"}"))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.leaseSeconds").value(60));
+			.andExpect(jsonPath("$.leaseSeconds").value(600));
 
 		byte[] glb = "glTF model bytes".getBytes();
 		mvc.perform(multipart("/internal/jobs/" + jobId + "/complete")

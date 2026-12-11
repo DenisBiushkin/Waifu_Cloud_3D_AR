@@ -1,12 +1,12 @@
 package com.bdv_waifu.waifu_cloud;
 
-import com.bdv_waifu.waifu_cloud.config.BackendProperties;
 import com.bdv_waifu.waifu_cloud.entity.FigureEntity;
 import com.bdv_waifu.waifu_cloud.entity.ShareLinkEntity;
 import com.bdv_waifu.waifu_cloud.exception.ConflictException;
 import com.bdv_waifu.waifu_cloud.exception.NotFoundException;
 import com.bdv_waifu.waifu_cloud.repository.FigureRepository;
 import com.bdv_waifu.waifu_cloud.repository.ShareLinkRepository;
+import com.bdv_waifu.waifu_cloud.service.PublicUrlService;
 import com.bdv_waifu.waifu_cloud.service.ShareService;
 import com.bdv_waifu.waifu_cloud.storage.ObjectStorage;
 import com.google.zxing.BinaryBitmap;
@@ -40,7 +40,7 @@ class ShareServiceTests {
 		figures = mock(FigureRepository.class);
 		shares = mock(ShareLinkRepository.class);
 		service = new ShareService(figures, shares, mock(ObjectStorage.class),
-			new BackendProperties(URI.create("http://localhost:8080")));
+			new PublicUrlService(URI.create("http://localhost:8080"), ""));
 		readyFigure = new FigureEntity();
 		readyFigure.setId(FIGURE_ID);
 		readyFigure.setUserId(OWNER);

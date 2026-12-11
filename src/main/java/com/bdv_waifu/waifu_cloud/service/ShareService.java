@@ -1,6 +1,5 @@
 package com.bdv_waifu.waifu_cloud.service;
 
-import com.bdv_waifu.waifu_cloud.config.BackendProperties;
 import com.bdv_waifu.waifu_cloud.domain.ShareViewDomain;
 import com.bdv_waifu.waifu_cloud.domain.StoredObjectDomain;
 import com.bdv_waifu.waifu_cloud.dto.ShareLinkDto;
@@ -34,14 +33,14 @@ public class ShareService {
 	private final FigureRepository figures;
 	private final ShareLinkRepository shares;
 	private final ObjectStorage storage;
-	private final BackendProperties backend;
+	private final PublicUrlService publicUrls;
 	private final SecureRandom random = new SecureRandom();
-	/** QR codes are deterministic per token and small; cache them in memory. */
+	/** QR codes are deterministic per public URL + token and small; cache them in memory. */
 	private final Map<String, byte[]> qrCache = new ConcurrentHashMap<>();
 
 	public ShareService(FigureRepository figures, ShareLinkRepository shares, ObjectStorage storage,
-		BackendProperties backend) {
-		this.figures = figures; this.shares = shares; this.storage = storage; this.backend = backend;
+		PublicUrlService publicUrls) {
+		this.figures = figures; this.shares = shares; this.storage = storage; this.publicUrls = publicUrls;
 	}
 
 	/** Idempotent: returns the existing link when one is already created. */
@@ -72,7 +71,9 @@ public class ShareService {
 
 	public byte[] qrPng(String token) {
 		ShareViewDomain view = resolve(token);
-		return qrCache.computeIfAbsent(view.token(), t -> renderQr(backend.url() + "/f/" + t));
+		String base = publicUrls.baseUrl();
+		return qrCache.computeIfAbsent(base + "|" + view.token(),
+			key -> renderQr(base + "/f/" + view.token()));
 	}
 
 	public StoredObjectDomain openModel(String token) {
@@ -82,7 +83,7 @@ public class ShareService {
 	}
 
 	private ShareLinkDto toDto(ShareLinkEntity link) {
-		return new ShareLinkDto(link.getToken(), backend.url() + "/f/" + link.getToken());
+		return new ShareLinkDto(link.getToken(), publicUrls.baseUrl() + "/f/" + link.getToken());
 	}
 
 	private String randomToken() {

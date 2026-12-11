@@ -92,8 +92,8 @@ services:
       - "127.0.0.1:${MINIO_PORT:-9000}:9000"
 
   minio-init:
-    mem_limit: 128m
-    memswap_limit: 128m
+    mem_limit: 256m
+    memswap_limit: 256m
     cpus: "0.5"
     build:
       context: .
@@ -147,8 +147,9 @@ services:
   worker:
     # Native TripoSR runs on macOS. Enable this profile only for a Docker worker.
     profiles: ["worker"]
-    mem_limit: ${WORKER_MEM_LIMIT:-256m}
-    memswap_limit: ${WORKER_MEM_LIMIT:-256m}
+    # Mock fits in ~200 MB; FULL_TRIPOSR needs >= 17 GB for quality max.
+    mem_limit: ${WORKER_MEM_LIMIT:-512m}
+    memswap_limit: ${WORKER_MEM_LIMIT:-512m}
     cpus: ${WORKER_CPUS:-0.5}
     build:
       context: ./worker
@@ -161,8 +162,8 @@ services:
       WORKER_CLIENT_ID: waifu-worker
       WORKER_CLIENT_SECRET: ${WORKER_CLIENT_SECRET:?Run python3 tools/init_env.py}
       WORKER_MOCK: ${WORKER_MOCK:-1}
-      WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-60}
-      WORKER_HEARTBEAT_SECONDS: ${WORKER_HEARTBEAT_SECONDS:-15}
+      WORKER_LEASE_SECONDS: ${WORKER_LEASE_SECONDS:-600}
+      WORKER_HEARTBEAT_SECONDS: ${WORKER_HEARTBEAT_SECONDS:-30}
       WORKER_POLL_SECONDS: ${WORKER_POLL_SECONDS:-2}
       WEIGHTS_DIR: /weights
       WORKER_DOWNLOAD_WEIGHTS: ${WORKER_DOWNLOAD_WEIGHTS:-0}
@@ -174,20 +175,24 @@ services:
     depends_on:
       api:
         condition: service_healthy
-    restart: unless-stopped
+    # Do not resurrect an old mock worker on `docker compose up`: it would
+    # steal jobs from the native TripoSR worker. Start it explicitly with
+    # `docker compose --profile worker up -d worker`.
+    restart: "no"
 
-  # Опциональный публичный HTTPS-туннель для демонстрации AR по QR.
-  # Запуск: docker compose --profile share up -d; адрес — в логах cloudflared.
+  # Публичный HTTPS-туннель для AR/QR. Запускается вместе со стеком; адрес
+  # trycloudflare API находит сам через metrics-эндпоинт /quicktunnel —
+  # вручную править BACKEND_URL и перезапускать api не нужно.
   cloudflared:
-    profiles: ["share"]
     mem_limit: 96m
     memswap_limit: 96m
     cpus: "0.25"
     image: cloudflare/cloudflared:2025.6.1
-    command: ["tunnel", "--no-autoupdate", "--url", "http://api:8080"]
+    command: ["tunnel", "--no-autoupdate", "--metrics", "0.0.0.0:2000", "--url", "http://api:8080"]
     depends_on:
       api:
         condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   postgres-data:

@@ -49,10 +49,15 @@ app:
     # Quality preset of the upload (auto/fast/standard/high/max) is validated in code
     # (domain Quality) and stored in generation_jobs.quality; no configuration here.
   jobs:
-    # Queue lease length and retry policy for generation jobs.
-    lease-seconds: 60
+    # Queue lease length and retry policy for generation jobs. max quality on
+    # TripoSR takes 100-170 s, so the lease must outlive a stalled heartbeat.
+    lease-seconds: 600
     max-attempts: 3
     requeue-delay-ms: 30000
+  cloudflare:
+    # cloudflared metrics endpoint; the API reads the current quick-tunnel
+    # hostname here so share links/QR work without editing BACKEND_URL.
+    metrics-url: ${CLOUDFLARE_METRICS_URL:http://cloudflared:2000/quicktunnel}
   keycloak:
     issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/waifu}
     jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/waifu/protocol/openid-connect/certs}

@@ -45,8 +45,8 @@ backend, скачивает исходное фото (JPEG/PNG), генерир
 Поле `quality` — `auto|fast|standard|high|max`; старый backend его не шлёт,
 тогда воркер обрабатывает задание как `auto`.
 | GET | `/internal/jobs/{jobId}/source/{ordinal}` | — | байты JPEG/PNG кадра; 409 = lease потерян → задание бросаем; 404 = фото нет → кадр пропускаем |
-| POST | `/internal/jobs/{jobId}/heartbeat` | `{"leaseToken"}` | 200/409; шлём каждые ~15 с потоком |
-| POST | `/internal/jobs/{jobId}/complete` | multipart: файл `model` (GLB), поля `leaseToken`, `mock` (`"true"/"false"`), `selectedOrdinal` (int, 1-based) | 200 `{"status":"DONE","selectedOrdinal":N}`; 409 = fencing → не ретраим внутри |
+| POST | `/internal/jobs/{jobId}/heartbeat` | `{"leaseToken"}` | 200/409; шлём каждые ~30 с потоком (lease по умолчанию 600 с) |
+| POST | `/internal/jobs/{jobId}/complete` | multipart: файл `model` (GLB), поля `leaseToken`, `mock` (`"true"/"false"`), `selectedOrdinal` (int, 1-based) | 200 `{"status":"DONE","selectedOrdinal":N}`; 409 = fencing → не ретраим внутри; сеть/5xx/429/401 — до 6 попыток с паузой 5 с |
 | POST | `/internal/jobs/{jobId}/fail` | `{"leaseToken", "errorMessage"}` | 200/409 |
 
 Старое поле `sourceUrl` в claim устарело, но поддерживается как фолбэк:

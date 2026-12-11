@@ -297,10 +297,8 @@ share/QR/страница 200).
    после рабочей версии и с разрешения владельца.
 2. Проверить сайт в браузере на Mac (владелец: загрузка фото, качество, статус,
    превью, share/QR; гость: открыть ссылку) — HTTP-путь проверен, визуально нет.
-3. AR на физическом Android: поднять share-профиль
-   (`docker compose --profile share up -d`, публичный URL из логов cloudflared,
-   BACKEND_URL обновить под него + `tools/sync_keycloak.py`), сгенерировать QR
-   и открыть Scene Viewer. Быстрый туннель пересоздаётся при перезапуске.
+3. AR на физическом Android: туннель и QR проверены (см. раздел ниже);
+   осталось открыть ссылку на телефоне и проверить Scene Viewer/Quick Look.
 4. Целевая машина (Ryzen 7, 32 ГБ): Docker `FULL_TRIPOSR=1` (x86_64),
    `WORKER_MEM_LIMIT` ≥17 ГБ, официальный замер времени и памяти при
    mc 128/256/384/512.
@@ -310,6 +308,43 @@ share/QR/страница 200).
 Внешняя папка контекста:
 `/Users/denisbiushkin/Desktop/Контексты проектов Android/Waifu_backend контекст/`.
 Там должны быть PROJECT_CONTEXT.md, AR_Figure_Backend_Plan.md, GIT_STATE.md.
+
+## Стабильность, публичный туннель и QR — 11.12.2026
+
+Причины «модель запускается в 30% случаев» и способы устранения:
+
+1. Docker mock worker оставался запущенным и перехватывал задания. Теперь он
+   в профиле `worker`, `restart: "no"`, а `worker/run_macos.sh` останавливает
+   его перед стартом нативного FULL worker. Обычный `docker compose up -d`
+   генератор не поднимает; для демо явно:
+   `docker compose --profile worker up -d worker`.
+2. Веса TripoSR были симлинком на внешний диск `ColombinaExtended`, который
+   иногда отключён. Симлинк восстановлен; при отключённом диске воркер честно
+   падает в FAILED, а не в mock (на Mac `WORKER_MOCK_FALLBACK=0`).
+3. В venv были повреждены нативные библиотеки `torch` и `onnxruntime`
+   (отсутствовали `libtorch_cpu.dylib` и `onnxruntime_pybind11_state`), позже —
+   `llvmlite`. Переустановлены точные версии из `worker/requirements-macos.txt`;
+   MPS снова работает (инференс 512 — 1,7 с).
+4. Backend lease был 60 с при генерации 512 до 171 с. Теперь
+   `app.jobs.lease-seconds: 600`, worker heartbeat 30 с, а `complete`
+   ретраится до 6 раз при сети/5xx/429/401. Прочие 4xx не ретраятся;
+   при недоставке `complete` задание возвращается в очередь по lease.
+
+Публичный туннель:
+
+- `cloudflared` теперь обычный сервис стека (не профиль), `restart:
+  unless-stopped`, metrics на `0.0.0.0:2000`; URL берётся из
+  `http://cloudflared:2000/quicktunnel`.
+- `PublicUrlService` кэширует hostname (30 с успех / 10 с неудача) и строит
+  share-ссылку и QR от `https://<random>.trycloudflare.com`; `BACKEND_URL`
+  с `localhost` больше не попадает в QR. Внешний нелокальный `BACKEND_URL`
+  имеет приоритет.
+- Проверено 11.12.2026: 4 фото → `standard` 256 (2,7 МБ, 86 с) и `max` 512
+  (11,2 МБ, 171 с, mesh 168 с, swap 13,5/14,3 ГБ), share/QR/страница и
+  `model.glb` отдаются через туннель, QR декодируется в tunnel URL.
+  Клиентская страница содержит `model-viewer`, `ar-modes`, гостевой GLB.
+- Вход в аккаунт через туннель не работает (Keycloak на localhost); гостевые
+  share-ссылки и AR — работают без логина.
 
 ## Исправление запуска worker — 28.11.2026
 
