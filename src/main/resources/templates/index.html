@@ -6,9 +6,17 @@
   <meta name="theme-color" content="#f7f7fc">
   <meta name="description" content="Преврати фотографию любимой фигурки в 3D-модель и посмотри на неё в дополненной реальности.">
   <title>Waifu Cloud — твоя фигурка, новое измерение</title>
-  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/site.css">
-  <script defer src="js/site.js"></script>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/site.css">
+  <script defer src="/js/ar-placement.js"></script>
+  <script defer src="/js/site.js"></script>
+  <script type="module" src="/js/auth.js"></script>
+  <script th:inline="javascript">
+    /*<![CDATA[*/
+    // Гостевой режим: сервер передаёт shareToken в модель шаблона (согласовано с backend).
+    window.SHARE_CONTEXT = Object.freeze({ shareToken: /*[[${shareToken}]]*/ null });
+    /*]]>*/
+  </script>
 </head>
 <body>
 <svg class="icon-library" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -30,10 +38,15 @@
 <header class="header shell">
   <a class="brand" href="#" aria-label="Waifu Cloud — главная"><span class="brand-mark"><svg><use href="#i-cloud"/></svg></span><span>waifu<span class="brand-light">cloud</span><span class="brand-dot">.</span></span></a>
   <nav aria-label="Главная навигация"><a class="active" href="#studio">Студия</a><a href="#how-it-works">Как это работает</a></nav>
-  <button class="button button-small button-white" id="account-button"><span class="avatar">W</span> Войти</button>
+  <div class="account-controls">
+    <button class="button button-small button-white" id="account-button"><span class="avatar">W</span> Войти</button>
+    <span class="signed-in-user" id="signed-in-user" hidden></span>
+    <button class="button button-small button-white" id="logout-button" hidden>Выйти</button>
+  </div>
+  <span class="guest-badge" id="guest-badge" hidden><svg><use href="#i-link"/></svg> Гостевой просмотр</span>
 </header>
 <main class="shell">
-  <section class="hero" aria-labelledby="hero-title">
+  <section class="hero" id="hero" aria-labelledby="hero-title">
     <div class="hero-copy">
       <div class="pill"><span class="tiny-spark">✦</span> Немного магии. Новое измерение.</div>
       <h1 id="hero-title">Любимая фигурка.<br><span>Теперь в твоём мире.</span></h1>
@@ -45,8 +58,52 @@
       <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
       <span class="decor-star star-one">✧</span><span class="decor-star star-two">✦</span><span class="decor-star star-three">✧</span>
       <span class="floating-label label-top"><svg><use href="#i-cube"/></svg> Маленькая фигурка.<br><strong>Большое волшебство.</strong></span>
-      <img class="hero-figure" src="assets/luna.webp" alt="Луна — фигурка с лавандовыми волосами, кошачьими ушками и белым платьем" width="700" height="700" fetchpriority="high">
+      <img class="hero-figure" src="/assets/luna.webp" alt="Луна — фигурка с лавандовыми волосами, кошачьими ушками и белым платьем" width="700" height="700" fetchpriority="high">
       <span class="floating-label label-bottom"><span class="mint-icon"><svg><use href="#i-check"/></svg></span><span>Знакомься, Луна<span class="label-caption">Демонстрационная 3D-модель</span></span></span>
+    </div>
+  </section>
+
+  <section class="guest-section" id="guest-section" aria-labelledby="guest-title" hidden>
+    <div class="guest-heading">
+      <p class="eyebrow">ГОСТЕВОЙ ПРОСМОТР</p>
+      <h2 id="guest-title">Фигурка, которой с тобой поделились</h2>
+      <p class="guest-subtitle">Выбери размер и найди фигурке место на столе или полке — вход не нужен.</p>
+    </div>
+    <div class="guest-layout">
+      <div class="card guest-card">
+        <div class="model-stage guest-stage" id="guest-stage">
+          <div class="stage-grid"></div><span class="model-label">3D-МОДЕЛЬ</span><span class="stage-spark">✧</span>
+          <model-viewer id="guest-viewer" alt="Интерактивная 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr quick-look" ar-placement="floor" ar-scale="fixed" xr-environment touch-action="pan-y"><span slot="ar-button" hidden></span><div class="ar-guidance" aria-live="polite">Наведи камеру на стол или полку и медленно подвигай телефон.</div><aside class="ar-size-panel" data-ar-size-panel aria-label="Размер фигурки в AR">
+            <span class="ar-size-caption">Высота</span><output class="ar-live-height" data-ar-live-height>20 см</output>
+            <span class="ar-live-footprint" data-ar-live-footprint></span>
+            <div class="ar-size-buttons"><button type="button" data-ar-smaller aria-label="Уменьшить высоту на 1 сантиметр">−</button><button type="button" data-ar-larger aria-label="Увеличить высоту на 1 сантиметр">+</button></div>
+            <input data-ar-live-slider type="range" min="5" max="100" step="1" value="20" aria-label="Высота фигурки в AR, сантиметры">
+            <button type="button" class="ar-reset-size" data-ar-reset-size>Исходный размер</button>
+          </aside></model-viewer>
+          <div class="viewer-tools"><button class="icon-button" id="guest-rotate" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="guest-expand" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
+          <span class="stage-instruction" id="guest-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
+        </div>
+        <section class="ar-panel" id="guest-ar-panel" aria-labelledby="guest-ar-title">
+          <h3 id="guest-ar-title">Примерить на столе или полке</h3>
+          <div class="ar-size-row"><label for="guest-ar-height">Высота для примерки, см</label><input id="guest-ar-height" data-ar-height type="number" min="5" max="100" step="1" value="20" inputmode="numeric"></div>
+          <p class="ar-dimensions" data-ar-dimensions></p>
+          <label class="ar-size-lock"><input data-ar-fixed type="checkbox"> Зафиксировать размер в AR</label>
+          <div class="ar-buttons"><button class="button button-primary" data-ar-start type="button" disabled>Поставить на стол или полку</button><a class="button button-white" data-ar-native hidden>Открыть в Google AR</a></div>
+          <p class="ar-status" data-ar-status role="status">Загружаем 3D-модель…</p>
+          <p class="ar-note">Высоту выбираешь ты — по фотографии реальный размер неизвестен. Для примерки открой ссылку в Chrome на Android с поддержкой ARCore.</p>
+        </section>
+      </div>
+      <aside class="guest-side">
+        <div class="card guest-share-card">
+          <div class="card-heading"><span class="section-icon"><svg><use href="#i-link"/></svg></span><div><h3>Ссылка на фигурку</h3><p>Работает без входа</p></div></div>
+          <div class="share-row"><input type="text" id="guest-share-url" readonly aria-label="Ссылка на фигурку"><button class="button button-white" id="guest-copy" type="button">Копировать</button></div>
+          <p class="share-note">Отправь ссылку другу — он увидит ту же фигурку без входа.</p>
+        </div>
+        <div class="card guest-qr-card">
+          <div class="card-heading"><span class="section-icon"><svg><use href="#i-scan"/></svg></span><div><h3>Открыть на другом устройстве</h3><p>Наведи камеру на код</p></div></div>
+          <div class="share-qr-wrap"><img id="guest-qr" alt="QR-код ссылки на фигурку"></div>
+        </div>
+      </aside>
     </div>
   </section>
 
@@ -54,30 +111,103 @@
     <div class="section-heading"><div><p class="eyebrow">ТВОЯ МАЛЕНЬКАЯ 3D-СТУДИЯ</p><h2 id="studio-title">Давай создадим что-то особенное</h2></div><span class="stage-label"><span></span> Предпросмотр интерфейса</span></div>
     <div class="studio-grid">
       <section class="card upload-card" aria-labelledby="upload-title">
-        <div class="card-heading"><span class="section-icon"><svg><use href="#i-image"/></svg></span><div><h3 id="upload-title">Всё начинается с фотографии</h3><p>Один снимок любимой фигурки</p></div></div>
-        <input class="visually-hidden" type="file" id="photo-input" accept="image/jpeg,image/png" aria-label="Выберите фотографию в формате JPEG или PNG">
+        <div class="card-heading"><span class="section-icon"><svg><use href="#i-image"/></svg></span><div><h3 id="upload-title">Всё начинается с фотографии</h3><p>До восьми снимков любимой фигурки</p></div></div>
+        <input class="visually-hidden" type="file" id="photo-input" accept="image/jpeg,image/png" multiple aria-label="Выберите до восьми фотографий в формате JPEG или PNG">
         <button class="drop-zone" id="drop-zone" type="button" aria-describedby="upload-rules">
-          <span class="upload-icon"><svg><use href="#i-upload"/></svg></span><strong>Перетащи фотографию сюда</strong><span>или <span class="purple-text">выбери файл</span> на устройстве</span><small id="upload-rules">JPG или PNG · до 10 МБ</small>
+          <span class="upload-icon"><svg><use href="#i-upload"/></svg></span><strong>Перетащи фотографии сюда</strong><span>или <span class="purple-text">выбери файлы</span> на устройстве</span><small id="upload-rules">JPG или PNG · до 8 фото · до 10 МБ каждый</small>
         </button>
-        <div class="photo-preview" id="photo-preview" hidden><img id="selected-photo" alt="Выбранная фотография"><div class="photo-meta"><span><strong id="photo-name"></strong><small id="photo-size"></small></span><button class="icon-button" id="remove-photo" aria-label="Удалить выбранную фотографию"><svg><use href="#i-close"/></svg></button></div></div>
+        <div class="photo-preview" id="photo-preview" hidden>
+          <div class="photo-preview-head">
+            <span class="photo-count" id="photo-count" aria-live="polite">0/8</span>
+            <span class="photo-count-note">Воркер сам выберет лучший кадр</span>
+            <button class="icon-button" id="remove-all-photos" type="button" aria-label="Удалить все выбранные фотографии"><svg><use href="#i-close"/></svg></button>
+          </div>
+          <ul class="photo-thumbs" id="photo-thumbs" aria-label="Выбранные фотографии"></ul>
+        </div>
         <p class="inline-error" id="upload-error" role="alert" hidden></p>
         <div class="photo-tip"><span>✧</span><p>Фигурка целиком, хороший свет и простой фон.<br>Так магия сработает лучше.</p></div>
+        <div class="quality-field">
+          <label class="quality-label" for="quality-select">Качество реконструкции</label>
+          <select class="quality-select" id="quality-select" title="Начните со стандартного режима. Высокое разрешение уточняет поверхность, но не гарантирует более точное лицо или окраску.">
+            <option value="auto">Авто (максимум под память машины)</option>
+            <option value="fast">Быстрая (128)</option>
+            <option value="standard" selected>Стандартная (256)</option>
+            <option value="high">Высокая (384)</option>
+            <option value="max">Максимум (512, нужен большой объём RAM)</option>
+          </select>
+          <p class="quality-hint">Начните со стандартного режима. Высокий и максимальный режимы уточняют поверхность, но не гарантируют более точное лицо или окраску. Максимальный режим требует больше памяти.</p>
+        </div>
         <button class="button button-primary generate-button" id="generate-button" disabled><svg><use href="#i-sparkles"/></svg><span>Создать 3D-фигурку</span></button>
         <p class="local-note"><svg><use href="#i-lock"/></svg> Пока фото остаётся только в твоём браузере</p>
-        <div class="processing-note" id="processing-note" role="status" hidden><svg><use href="#i-info"/></svg><span>Фото готово. Генерация появится после подключения сервера. А пока можно рассмотреть Луну в окне справа.</span></div>
+        <div class="processing-note" id="processing-note" role="status" hidden><svg><use href="#i-info"/></svg><span>Отправляем фотографии и строим 3D-модель. Обычно это занимает пару минут — не закрывай страницу.</span></div>
+        <div class="job-status" id="job-status" role="status" hidden>
+          <div class="job-status-head"><div class="job-status-main"><span class="job-badge status-badge status-queued" id="job-badge">В очереди</span><span class="quality-badge" id="job-quality" hidden></span></div><span class="demo-badge job-mock" id="job-mock-badge" hidden>ДЕМО-МОДЕЛЬ</span></div>
+          <p class="job-detail" id="job-detail"></p>
+          <p class="job-frame" id="job-frame" hidden></p>
+          <div class="job-progress" id="job-progress" hidden><span class="job-progress-bar"></span></div>
+          <p class="inline-error job-error" id="job-error" role="alert" hidden></p>
+        </div>
       </section>
 
       <section class="card result-card" aria-labelledby="result-title">
         <div class="result-heading"><div class="card-heading"><span class="section-icon"><svg><use href="#i-cube"/></svg></span><div><h3 id="result-title">Твоя фигурка в новом измерении</h3><p id="result-subtitle">Место для маленького чуда</p></div></div><span class="demo-badge">ДЕМО</span></div>
         <div class="model-stage" id="model-stage">
           <div class="stage-grid"></div><span class="model-label">ЛУНА / LUNA</span><span class="stage-spark">✧</span>
-          <model-viewer id="figure-viewer" src="assets/luna.glb" poster="assets/luna.webp" alt="Интерактивная 3D-фигурка Луна" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
+          <model-viewer id="demo-viewer" src="/assets/luna.glb" poster="/assets/luna.webp" alt="Интерактивная 3D-фигурка Луна" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto"><button slot="ar-button" class="button button-primary viewer-ar">Посмотреть в AR</button></model-viewer>
           <div class="viewer-tools"><button class="icon-button" id="rotate-button" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="expand-button" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
           <span class="stage-instruction" id="viewer-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
         </div>
         <div class="result-footer"><div class="model-info"><strong>Луна <span>✦</span></strong><span>Демонстрационный персонаж</span></div><button class="button button-white" id="share-button"><svg><use href="#i-link"/></svg>Поделиться</button></div>
         <p class="result-disclaimer">Это готовый пример, а не результат обработки твоей фотографии.</p>
       </section>
+    </div>
+  </section>
+
+  <section class="figure-section" id="figure-section" aria-labelledby="figure-section-title" hidden>
+    <div class="section-heading"><div><p class="eyebrow">ТВОЯ КОЛЛЕКЦИЯ</p><h2 id="figure-section-title">Твои фигурки</h2></div></div>
+    <div class="figure-layout">
+      <div class="card figure-card" id="figure-card" hidden>
+        <div class="result-heading">
+          <div class="card-heading"><span class="section-icon"><svg><use href="#i-cube"/></svg></span><div><h3>Твоя фигурка</h3><p id="figure-subtitle">Результат обработки фотографии</p></div></div>
+          <span class="demo-badge" id="figure-mock-badge" hidden>ДЕМО-МОДЕЛЬ</span>
+        </div>
+        <div class="model-stage figure-stage" id="figure-stage">
+          <div class="stage-grid"></div><span class="model-label" id="figure-label">ТВОЯ ФИГУРКА</span><span class="stage-spark">✧</span>
+          <model-viewer id="figure-viewer" alt="Твоя 3D-фигурка" camera-controls auto-rotate rotation-per-second="15deg" shadow-intensity="1" shadow-softness="1" exposure="1.15" camera-orbit="12deg 83deg 105%" interaction-prompt="none" loading="eager" reveal="auto" ar ar-modes="webxr quick-look" ar-placement="floor" ar-scale="fixed" xr-environment touch-action="pan-y"><span slot="ar-button" hidden></span><div class="ar-guidance" aria-live="polite">Наведи камеру на стол или полку и медленно подвигай телефон.</div><aside class="ar-size-panel" data-ar-size-panel aria-label="Размер фигурки в AR">
+            <span class="ar-size-caption">Высота</span><output class="ar-live-height" data-ar-live-height>20 см</output>
+            <span class="ar-live-footprint" data-ar-live-footprint></span>
+            <div class="ar-size-buttons"><button type="button" data-ar-smaller aria-label="Уменьшить высоту на 1 сантиметр">−</button><button type="button" data-ar-larger aria-label="Увеличить высоту на 1 сантиметр">+</button></div>
+            <input data-ar-live-slider type="range" min="5" max="100" step="1" value="20" aria-label="Высота фигурки в AR, сантиметры">
+            <button type="button" class="ar-reset-size" data-ar-reset-size>Исходный размер</button>
+          </aside></model-viewer>
+          <div class="viewer-tools"><button class="icon-button" id="figure-rotate" aria-label="Остановить вращение" aria-pressed="true" title="Вращение"><svg><use href="#i-rotate"/></svg></button><button class="icon-button" id="figure-expand" aria-label="Развернуть 3D-просмотр" title="Полный экран"><svg><use href="#i-expand"/></svg></button></div>
+          <span class="stage-instruction" id="figure-hint"><svg><use href="#i-rotate"/></svg> Вращай. Приближай. Рассматривай.</span>
+        </div>
+        <section class="ar-panel" id="figure-ar-panel" aria-labelledby="figure-ar-title">
+          <h3 id="figure-ar-title">Примерить на столе или полке</h3>
+          <div class="ar-size-row"><label for="figure-ar-height">Высота для примерки, см</label><input id="figure-ar-height" data-ar-height type="number" min="5" max="100" step="1" value="20" inputmode="numeric"></div>
+          <p class="ar-dimensions" data-ar-dimensions></p>
+          <label class="ar-size-lock"><input data-ar-fixed type="checkbox"> Зафиксировать размер в AR</label>
+          <div class="ar-buttons"><button class="button button-primary" data-ar-start type="button" disabled>Создать ссылку для примерки</button><a class="button button-white" data-ar-native hidden>Открыть в Google AR</a></div>
+          <p class="ar-status" data-ar-status role="status">Загружаем 3D-модель…</p>
+          <p class="ar-note">Высоту выбираешь ты — по фотографии реальный размер неизвестен. QR-код сохранит выбранную высоту для просмотра на телефоне.</p>
+        </section>
+        <div class="figure-actions">
+          <button class="button button-primary" id="figure-share-button"><svg><use href="#i-link"/></svg><span id="figure-share-label">Создать ссылку</span></button>
+          <span class="figure-status-note" id="figure-status-note"></span>
+        </div>
+        <div class="share-panel" id="share-panel" hidden>
+          <div class="share-row"><input type="text" id="share-url" readonly aria-label="Ссылка на фигурку"><button class="button button-white" id="copy-share" type="button">Копировать</button></div>
+          <div class="share-qr-wrap"><img id="share-qr" alt="QR-код ссылки на фигурку"></div>
+          <p class="share-note">Любой, кто откроет ссылку, увидит модель без входа.</p>
+        </div>
+      </div>
+      <div class="card figures-card">
+        <div class="card-heading figures-heading"><span class="section-icon"><svg><use href="#i-image"/></svg></span><div><h3>Коллекция</h3><p>Сохранённые модели</p></div></div>
+        <ul class="figures-list" id="figures-list"></ul>
+        <p class="figures-empty" id="figures-empty">Пока пусто. Загрузи фотографию выше — здесь появится твоя первая фигурка.</p>
+        <p class="inline-error figures-error" id="figures-error" role="alert" hidden></p>
+      </div>
     </div>
   </section>
 

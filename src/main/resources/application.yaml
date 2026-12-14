@@ -13,7 +13,66 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+    properties:
+      hibernate.default_schema: waifu_cloud
+  flyway:
+    default-schema: waifu_cloud
+    schemas: waifu_cloud
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 11MB
+      # Servlet limit covers both photo upload and the worker's model.glb on
+      # complete (quality max -> ~25 MiB, headroom up to 64 MiB). Per-photo
+      # 10 MiB is enforced in FigureService, not by this global limit.
+      max-file-size: 64MB
+      # 8 photos x 10 MiB plus multipart overhead (also covers model.glb).
+      max-request-size: 96MB
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${app.keycloak.issuer-uri}
+          jwk-set-uri: ${app.keycloak.jwk-set-uri}
+          audiences: ${app.keycloak.audience}
+
+server:
+  port: ${SERVER_PORT:${API_PORT:8080}}
+
+app:
+  backend:
+    # Canonical external URL of this backend, also used by Swagger and sharing.
+    url: ${BACKEND_URL:http://localhost:8080}
+  figures:
+    # Photo upload limit in bytes (10 MiB); matched by spring.servlet.multipart.max-file-size.
+    max-upload-bytes: 10485760
+    # Maximum number of photos accepted per figure upload.
+    max-photos: 8
+    # Quality preset of the upload (auto/fast/standard/high/max) is validated in code
+    # (domain Quality) and stored in generation_jobs.quality; no configuration here.
+  jobs:
+    # Queue lease length and retry policy for generation jobs. max quality on
+    # TripoSR takes 100-170 s, so the lease must outlive a stalled heartbeat.
+    lease-seconds: 600
+    max-attempts: 3
+    requeue-delay-ms: 30000
+  cloudflare:
+    # cloudflared metrics endpoint; the API reads the current quick-tunnel
+    # hostname here so share links/QR work without editing BACKEND_URL.
+    metrics-url: ${CLOUDFLARE_METRICS_URL:http://cloudflared:2000/quicktunnel}
+  keycloak:
+    issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8180/realms/waifu}
+    jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8180/realms/waifu/protocol/openid-connect/certs}
+    client-id: ${KEYCLOAK_CLIENT_ID:waifu-web}
+    audience: ${KEYCLOAK_AUDIENCE:waifu-api}
+    required-role: ${KEYCLOAK_REQUIRED_ROLE:user}
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY}
+    secret-key: ${MINIO_SECRET_KEY}
+    bucket: ${MINIO_BUCKET:waifu-private}
+    region: ${MINIO_REGION:us-east-1}
+
+springdoc:
+  swagger-ui:
+    oauth:
+      client-id: ${app.keycloak.client-id}
+      use-pkce-with-authorization-code-grant: true

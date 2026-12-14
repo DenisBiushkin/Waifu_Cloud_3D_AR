@@ -1,0 +1,16 @@
+# Нативный запуск на macOS (Apple Silicon, M2/M3): torch с MPS-ускорением.
+# Колесо torch берётся с PyPI (macosx arm64), НЕ с индекса +cpu (там только x86_64).
+# torchmcubes здесь нет: сборка C++-расширения на macOS не гарантируется,
+# TripoSR сам переключается на skimage.measure.marching_cubes (scikit-image ниже).
+torch==2.2.2
+numpy==1.26.4
+trimesh==4.0.5
+Pillow==10.1.0
+omegaconf==2.3.0
+einops==0.7.0
+transformers==4.35.0
+huggingface-hub==0.17.3
+imageio==2.34.2
+requests==2.32.5
+scikit-image==0.22.0
+rembg==2.0.57

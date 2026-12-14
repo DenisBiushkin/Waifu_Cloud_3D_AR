@@ -1,0 +1,14 @@
+FROM golang:1.24.8-alpine3.22 AS build
+ARG MC_REV=7394ce0dd2a80935aded936b09fa12cbb3cb8096
+RUN apk add --no-cache git
+WORKDIR /src
+RUN git init && git remote add origin https://github.com/minio/mc.git \
+    && git fetch --depth 1 origin "${MC_REV}" && git checkout --detach FETCH_HEAD
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=512MiB go build -p 2 -trimpath -ldflags="-s -w" -o /mc .
+FROM alpine:3.22.2
+RUN apk add --no-cache ca-certificates
+COPY --from=build /mc /usr/local/bin/mc
+COPY --from=build /src/LICENSE /licenses/MinIO-mc-LICENSE
+COPY infra/minio/init.sh /init.sh
+ENTRYPOINT ["/bin/sh", "/init.sh"]

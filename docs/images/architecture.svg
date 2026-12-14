@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="700" viewBox="0 0 1120 700" role="img" aria-labelledby="title desc">
+<title id="title">Архитектура Waifu Cloud</title>
+<desc id="desc">Браузер и Python worker обращаются к Spring Boot API. Keycloak выдаёт JWT браузеру и worker, API проверяет их подпись. API хранит задания в PostgreSQL, файлы в MinIO. Cloudflare предоставляет HTTPS для гостевого просмотра.</desc>
+<defs>
+  <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#f5f2ff"/><stop offset="1" stop-color="#eefaf7"/></linearGradient>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#8c83a5"/></marker>
+  <filter id="shadow" x="-20%" y="-30%" width="140%" height="160%"><feDropShadow dx="0" dy="5" stdDeviation="9" flood-color="#433564" flood-opacity=".07"/></filter>
+</defs>
+<rect width="1120" height="700" rx="24" fill="url(#bg)"/>
+<g font-family="Arial, sans-serif">
+  <text x="48" y="54" font-size="13" font-weight="700" letter-spacing="3" fill="#8b6bc3">WAIFU CLOUD</text>
+  <text x="48" y="94" font-size="30" font-weight="700" fill="#302644">От фотографии до 3D и AR</text>
+  <text x="48" y="124" font-size="15" fill="#726780">Один API для студии, гостевого просмотра и очереди генерации</text>
+  <g fill="none" stroke="#8c83a5" stroke-width="2" marker-end="url(#arrow)">
+    <path d="M340 234H442"/><path d="M662 234H768"/>
+    <path d="M255 278V352H442"/>
+    <path d="M552 394V463"/><path d="M442 515H340"/>
+    <path d="M662 515H768"/><path d="M552 284V338"/>
+  </g>
+  <g fill="#fff" stroke="#e1dcea" filter="url(#shadow)">
+    <rect x="48" y="184" width="292" height="100" rx="16"/>
+    <rect x="442" y="184" width="220" height="100" rx="16"/>
+    <rect x="768" y="184" width="304" height="100" rx="16"/>
+    <rect x="442" y="338" width="220" height="56" rx="14"/>
+    <rect x="48" y="463" width="292" height="108" rx="16"/>
+    <rect x="768" y="463" width="304" height="108" rx="16"/>
+  </g>
+  <rect x="442" y="463" width="220" height="108" rx="16" fill="#8060b7"/>
+  <g font-size="19" font-weight="700" fill="#302644">
+    <text x="72" y="221">Веб-студия</text><text x="466" y="221">Keycloak</text>
+    <text x="792" y="221">Python worker</text>
+    <text x="466" y="374" font-size="17">Проверка JWT</text>
+    <text x="72" y="503">PostgreSQL</text><text x="792" y="503">MinIO</text>
+    <text x="466" y="503" fill="#fff">Spring Boot API</text>
+  </g>
+  <g font-size="14" fill="#726780">
+    <text x="72" y="249">Фото · 3D-превью · QR · WebXR</text>
+    <text x="466" y="249">PKCE / client credentials</text>
+    <text x="792" y="249">TripoSR · rembg · текстура GLB</text>
+    <text x="72" y="531">Пользователи · фигурки · очередь</text>
+    <text x="792" y="531">Исходные фото · модели GLB</text>
+    <text x="466" y="531" fill="#ede6fa">REST · MVC · очередь</text>
+    <text x="358" y="220" font-size="12">Вход</text>
+    <text x="686" y="220" font-size="12">Токен</text>
+    <text x="270" y="334" font-size="12">REST + Bearer JWT</text>
+    <text x="571" y="322" font-size="12">Подпись / роли</text>
+    <text x="390" y="500" font-size="12">JPA</text>
+    <text x="703" y="500" font-size="12">S3</text>
+  </g>
+  <path d="M920 284V430H606V463" fill="none" stroke="#8c83a5" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="716" y="415" font-size="12" fill="#726780">claim · heartbeat · complete</text>
+  <rect x="48" y="614" width="1024" height="45" rx="12" fill="#e7e0f3"/>
+  <text x="72" y="642" font-size="14" fill="#5e497f">Гостевой доступ: Cloudflare HTTPS → API → страница модели, GLB и QR без входа</text>
+</g>
+</svg>
