@@ -5,7 +5,7 @@ worker (автовыбор лучшего кадра) -> DONE -> share-ссыл�
 Запуск: python3 tools/smoke_pipeline.py [фото1 [фото2 ...]] [таймаут-сек] [quality]
 quality ∈ auto|fast|standard|high|max (последний аргумент, если не число);
 по умолчанию не задаётся (backend сам ставит auto).
-Фото по умолчанию: первое фото тестовой папки «Для тестов фото Anime».
+Нужно явно указать путь хотя бы к одной фотографии.
 """
 import base64
 import hashlib
@@ -21,10 +21,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-
-
-DEFAULT_PHOTO = "/Users/denisbiushkin/Desktop/Контексты проектов Android/" \
-                "Waifu_backend контекст/Для тестов фото Anime/Unknown.jpeg"
 
 
 def env_file():
@@ -187,7 +183,9 @@ def main():
     poll_timeout = 1200
     if args and args[-1].isdigit():
         poll_timeout = int(args.pop())
-    photo_paths = [Path(p) for p in args] or [Path(DEFAULT_PHOTO)]
+    if not args:
+        raise SystemExit("Использование: python3 tools/smoke_pipeline.py фото.jpg [фото2.png ...] [таймаут-сек] [quality]")
+    photo_paths = [Path(p) for p in args]
     assert 1 <= len(photo_paths) <= 8, "от 1 до 8 фото"
     env = env_file()
     backend = env.get("BACKEND_URL", "http://localhost:8080").rstrip("/")

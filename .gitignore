@@ -53,3 +53,15 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+
+### Local working notes and editor assistants ###
+/AGENTS.md
+/*CONTEXT*.md
+/GIT_STATE.md
+/.agents/
+/.codex/
+/.claude/
+/.cursor/
+/.github/copilot-instructions.md
+/artifacts/
+/samples/
